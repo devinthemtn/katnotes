@@ -23,8 +23,16 @@ const TemplatesDirName = "templates"
 
 var validTemplate = regexp.MustCompile(`^[\pL\pN_-]+$`)
 
-// ExampleTemplate is written to an empty templates folder on first run.
-const ExampleTemplate = `---
+// DefaultTemplate is a page template KatNotes ships.
+type DefaultTemplate struct {
+	Name string
+	Src  string
+}
+
+// DefaultTemplates are written to the templates folder on startup by
+// WriteDefaultTemplates. Append new ones at the end: each is written once.
+var DefaultTemplates = []DefaultTemplate{
+	{"meeting", `---
 tags: [meeting]
 ---
 # {{.Title}}
@@ -37,17 +45,141 @@ tags: [meeting]
 
 ## Actions
 
-`
+`},
+	{"daily", `---
+tags: [daily]
+---
+# {{.Title}}
 
-// WriteExampleTemplate creates dir with meeting.md if dir doesn't exist yet.
-func WriteExampleTemplate(dir string) error {
-	if _, err := os.Stat(dir); err == nil {
-		return nil
+{{.Weekday}} {{.Date}}
+{{- if eq .Weekday "Monday"}}
+
+**This week's priorities:** 
+{{- end}}
+
+## Top 3
+
+- [ ] 
+- [ ] 
+- [ ] 
+
+## Schedule
+
+- 08:00 
+- 10:00 
+- 12:00 
+- 14:00 
+- 16:00 
+- 18:00 
+
+## Tasks
+
+- [ ] 
+
+## Notes
+
+## End of day
+
+- Went well: 
+- Carry over: 
+- Tomorrow: 
+`},
+	{"weekly", `---
+tags: [weekly]
+week_of: "{{.ID}}"
+---
+# {{.Title}}
+
+Week of {{.Date}}
+
+## Wins
+
+## Didn't go well
+
+## Lessons
+
+## Next week's focus
+
+- [ ] 
+
+## Notes
+`},
+	{"project", `---
+tags: [project]
+status: active
+started: "{{.ID}}"
+---
+# {{.Title}}
+
+## Goal
+
+## Next steps
+
+- [ ] 
+
+## Log
+
+- {{.Date}}: started
+`},
+}
+
+// defaultsMarker, in the templates folder, lists the defaults already
+// written once, so a default the user deletes isn't written again.
+const defaultsMarker = ".defaults"
+
+// WriteDefaultTemplates writes each of DefaultTemplates to dir that hasn't
+// been written there before. A file already in the way is left alone.
+func WriteDefaultTemplates(dir string) error {
+	if dir == "" {
+		return errors.New("no templates folder")
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(dir, "meeting.md"), []byte(ExampleTemplate), 0o644)
+	marker := filepath.Join(dir, defaultsMarker)
+	done := map[string]bool{}
+	if data, err := os.ReadFile(marker); err == nil {
+		for _, l := range strings.Split(string(data), "\n") {
+			if l = strings.TrimSpace(l); l != "" {
+				done[l] = true
+			}
+		}
+	}
+	var added []string
+	for _, t := range DefaultTemplates {
+		if done[t.Name] {
+			continue
+		}
+		p := filepath.Join(dir, t.Name+".md")
+		if _, err := os.Stat(p); errors.Is(err, os.ErrNotExist) {
+			if err := os.WriteFile(p, []byte(t.Src), 0o644); err != nil {
+				return err
+			}
+		}
+		added = append(added, t.Name)
+	}
+	if len(added) == 0 {
+		return nil
+	}
+	f, err := os.OpenFile(marker, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(strings.Join(added, "\n") + "\n")
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	return err
+}
+
+// TemplateRef reports whether a journal_template value is a reference to a
+// page template, "@name", and returns the name.
+func TemplateRef(src string) (string, bool) {
+	s := strings.TrimSpace(src)
+	if !strings.HasPrefix(s, "@") || !validTemplate.MatchString(s[1:]) {
+		return "", false
+	}
+	return s[1:], true
 }
 
 // ListTemplates returns the template names in dir, sorted. A missing dir

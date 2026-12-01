@@ -60,3 +60,16 @@ test('escaped marker, marker-only callout, plain blockquote, extensions inside',
   assert.match(md('> just a quote'), /<blockquote>/);
   assert.match(md('> [!TIP]\n> {{hi}}'), /<mark class="hl">/);
 });
+
+test('calloutTypes lists built-ins then configured types', async () => {
+  const { calloutTypes } = await import('./callouts.ts');
+  setCallouts({});
+  assert.deepEqual(calloutTypes().map((t) => t.type), ['note', 'tip', 'important', 'warning', 'caution']);
+  setCallouts({ idea: { color: 'teal', icon: '💭' }, warning: { title: 'Careful' }, nocolor: {} });
+  const types = calloutTypes();
+  assert.deepEqual(types.map((t) => t.type), ['note', 'tip', 'important', 'warning', 'caution', 'idea']);
+  assert.equal(types.find((t) => t.type === 'idea')?.icon, '💭');
+  assert.equal(types.find((t) => t.type === 'idea')?.title, 'Idea');
+  assert.equal(types.find((t) => t.type === 'warning')?.title, 'Careful');
+  setCallouts({});
+});

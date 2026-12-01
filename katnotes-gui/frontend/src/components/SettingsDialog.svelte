@@ -1,5 +1,6 @@
 <script lang="ts">
   import Modal from './Modal.svelte';
+  import { NotesService as api } from '../../bindings/github.com/devinthemtn/katnotes/katnotes-gui';
   import { keyOf } from '../links';
   import type { Config } from '../../bindings/github.com/devinthemtn/katnotes/internal/config';
   import type { Note } from '../../bindings/github.com/devinthemtn/katnotes/internal/notes';
@@ -37,6 +38,15 @@
     const pick = current ? keyOf(current) : startPages[0] ? keyOf(startPages[0]) : '';
     if (!pick) { onerror('no pages to choose from yet'); return; }
     await onsave('start_page', pick);
+  }
+
+  let templates: string[] = $state([]);
+  api.Templates().then((t) => { templates = t ?? []; }).catch(() => {});
+  // journal_template "@name" uses page template name instead of the text box.
+  let journalRef = $derived(/^\s*@([\p{L}\p{N}_-]+)\s*$/u.exec(cfg.journal_template ?? '')?.[1] ?? '');
+
+  function setJournalRef(name: string) {
+    onsave('journal_template', name ? '@' + name : '# {{.Date}}\n\n');
   }
 
   const val = (e: Event) => (e.target as HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement).value;
@@ -164,7 +174,20 @@
     <span class="hint" style="word-break: normal">A pattern like dd/mm/yyyy, mm/dd/yyyy or dddd d mmmm yyyy (or a Go layout). Journal titles use it, and new journal entries accept dates typed that way.</span>
   </label>
   <label>Journal template
-    <textarea rows="4" value={cfg.journal_template} onchange={(e) => onsave('journal_template', val(e))}></textarea>
+    <select value={journalRef} onchange={(e) => setJournalRef(val(e))}>
+      <option value="">Custom (below)</option>
+      {#if journalRef && !templates.includes(journalRef)}
+        <option value={journalRef}>{journalRef} (missing)</option>
+      {/if}
+      {#each templates as name (name)}
+        <option value={name}>Page template: {name}</option>
+      {/each}
+    </select>
+    {#if !journalRef}
+      <textarea rows="4" value={cfg.journal_template} onchange={(e) => onsave('journal_template', val(e))}></textarea>
+    {:else}
+      <span class="hint" style="word-break: normal">New journal days start from templates/{journalRef}.md, with its title set to the date.</span>
+    {/if}
   </label>
   <p class="hint">Config: {configPath} · katnotes-gui {version}</p>
   </div>

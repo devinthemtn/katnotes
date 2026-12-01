@@ -49,6 +49,24 @@ function defaultTitle(type: string): string {
   return type.charAt(0).toUpperCase() + type.slice(1).replace(/-/g, ' ');
 }
 
+// calloutTypes lists the usable types for the editor's /callout picker:
+// built-ins first, then configured types with a colour, with the icon and
+// title the preview would show.
+export function calloutTypes(): { type: string; icon: string; title: string }[] {
+  const names = [
+    ...Object.keys(BUILTIN_CALLOUTS),
+    ...Object.keys(custom).filter((k) => !(k in BUILTIN_CALLOUTS) && known(k) && /^[a-z0-9-]+$/.test(k)).sort(),
+  ];
+  return names.map((type) => {
+    const style = custom[type] ?? {};
+    return {
+      type,
+      icon: style.icon || BUILTIN_CALLOUTS[type]?.icon || DEFAULT_ICON,
+      title: style.title || defaultTitle(type),
+    };
+  });
+}
+
 export const calloutExtension: MarkedExtension = {
   renderer: {
     blockquote(token: Tokens.Blockquote) {

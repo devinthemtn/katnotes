@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestAddTask(t *testing.T) {
@@ -87,11 +88,11 @@ func TestTaskFilterWhen(t *testing.T) {
 func TestTemplates(t *testing.T) {
 	s := newStore(t)
 	dir := filepath.Join(t.TempDir(), "templates")
-	if err := WriteExampleTemplate(dir); err != nil {
+	if err := WriteDefaultTemplates(dir); err != nil {
 		t.Fatal(err)
 	}
 	os.WriteFile(filepath.Join(dir, "bad name.md"), []byte("x"), 0o644)
-	if got := ListTemplates(dir); strings.Join(got, ",") != "meeting" {
+	if got := ListTemplates(dir); strings.Join(got, ",") != "daily,meeting,project,weekly" {
 		t.Fatalf("ListTemplates = %v", got)
 	}
 	src, err := ReadTemplate(dir, "meeting")
@@ -113,10 +114,95 @@ func TestTemplates(t *testing.T) {
 	if err != nil || n.Extra["status"] != "draft" || n.Title != "Review" || n.Body != "Review body\n" {
 		t.Fatalf("extra/title: %+v %v", n, err)
 	}
-	if _, err := ReadTemplate(dir, "nope"); err == nil || !strings.Contains(err.Error(), "have: meeting") {
+	if _, err := ReadTemplate(dir, "nope"); err == nil || !strings.Contains(err.Error(), "have: daily, meeting") {
 		t.Errorf("missing template: %v", err)
 	}
 	if _, err := s.CreateFromTemplate("Broken", "{{.Title", nil); err == nil {
 		t.Error("bad template accepted")
+	}
+}
+
+func TestWriteDefaultTemplates(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "templates")
+	os.MkdirAll(dir, 0o755)
+	os.WriteFile(filepath.Join(dir, "daily.md"), []byte("mine"), 0o644)
+	if err := WriteDefaultTemplates(dir); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "daily.md")); string(b) != "mine" {
+		t.Fatalf("user daily.md overwritten: %q", b)
+	}
+	if got := strings.Join(ListTemplates(dir), ","); got != "daily,meeting,project,weekly" {
+		t.Fatalf("ListTemplates = %s", got)
+	}
+	// A deleted default stays deleted.
+	os.Remove(filepath.Join(dir, "weekly.md"))
+	if err := WriteDefaultTemplates(dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "weekly.md")); err == nil {
+		t.Fatal("deleted default recreated")
+	}
+	// A default added later is written once.
+	old := DefaultTemplates
+	t.Cleanup(func() { DefaultTemplates = old })
+	DefaultTemplates = append(append([]DefaultTemplate{}, old...), DefaultTemplate{"extra", "# {{.Title}}\n"})
+	if err := WriteDefaultTemplates(dir); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(ListTemplates(dir), ","); got != "daily,extra,meeting,project" {
+		t.Fatalf("after new default: %s", got)
+	}
+	b, _ := os.ReadFile(filepath.Join(dir, defaultsMarker))
+	if strings.Count(string(b), "daily") != 1 || !strings.Contains(string(b), "extra") {
+		t.Fatalf("marker = %q", b)
+	}
+}
+
+func TestDefaultTemplatesRender(t *testing.T) {
+	for _, wd := range []time.Time{fixed, fixed.AddDate(0, 0, 2)} {
+		s := newStore(t)
+		s.Now = func() time.Time { return wd }
+		for _, d := range DefaultTemplates {
+			n, err := s.CreateFromTemplate("T "+d.Name, d.Src, nil)
+			if err != nil {
+				t.Fatalf("%s: %v", d.Name, err)
+			}
+			if !strings.HasPrefix(n.Body, "# T "+d.Name+"\n") || strings.Contains(n.Body, "{{") {
+				t.Errorf("%s body:\n%s", d.Name, n.Body)
+			}
+			if !n.HasTag(d.Name) && d.Name != "daily" && d.Name != "weekly" {
+				// meeting/project tag themselves by name
+				t.Errorf("%s tags = %v", d.Name, n.Tags)
+			}
+		}
+		n, _ := s.Get(KindPage, "t-daily")
+		monday := wd.Weekday() == time.Monday
+		if strings.Contains(n.Body, "This week's priorities") != monday {
+			t.Errorf("daily on %s:\n%s", wd.Weekday(), n.Body)
+		}
+	}
+}
+
+func TestJournalTemplateRef(t *testing.T) {
+	s := newStore(t)
+	s.TemplatesDir = filepath.Join(t.TempDir(), "templates")
+	if err := WriteDefaultTemplates(s.TemplatesDir); err != nil {
+		t.Fatal(err)
+	}
+	s.JournalTemplate = " @daily\n"
+	n, created, err := s.Today()
+	if err != nil || !created {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(n.Body, "# 2026-11-16\n\nMonday 2026-11-16") || !strings.Contains(n.Body, "## Top 3") || !n.HasTag("daily") {
+		t.Fatalf("journal: %v\n%s", n.Tags, n.Body)
+	}
+	s.JournalTemplate = "@missing"
+	if _, _, err := s.Journal(fixed.AddDate(0, 0, 1)); err == nil || !strings.Contains(err.Error(), `no template "missing"`) {
+		t.Fatalf("missing: %v", err)
+	}
+	if _, ok := TemplateRef("@bad name"); ok {
+		t.Error("bad ref accepted")
 	}
 }

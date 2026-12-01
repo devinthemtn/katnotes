@@ -35,7 +35,17 @@ test('continueList', () => {
   assert.equal(enter('-|'), null);
   assert.equal(enter('---|'), null);
   assert.equal(enter('**bold**|'), null);
-  assert.equal(enter('> quote|'), null);
+  // Quote and callout lines keep their "> " lead; an empty one ends the quote.
+  assert.equal(enter('> quote|'), '> quote\n> |');
+  assert.equal(enter('> [!NOTE]|'), '> [!NOTE]\n> |');
+  assert.equal(enter('> one |two'), '> one\n> |two');
+  assert.equal(enter('> |two'), '> \n> |two');
+  assert.equal(enter('> > nested|'), '> > nested\n> > |');
+  assert.equal(enter('>tight|'), '>tight\n> |');
+  assert.equal(enter('  > indented|'), '  > indented\n  > |');
+  assert.equal(enter('> |'), '|');
+  assert.equal(enter('> > |'), '|');
+  assert.equal(enter('>| quote'), null);
   assert.equal(enter('-| item'), null);
   assert.equal(enter('text|'), null);
   assert.equal(enter('- [| ] milk'), null);

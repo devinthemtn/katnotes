@@ -46,7 +46,7 @@ func NewNotesService() (*NotesService, error) {
 		luacmd.WriteExamples(d) //nolint:errcheck // the examples are a convenience
 	}
 	if dir := commands.TemplatesDir(); dir != "" {
-		notes.WriteExampleTemplate(dir) //nolint:errcheck // the example is a convenience
+		notes.WriteDefaultTemplates(dir) //nolint:errcheck // the defaults are a convenience
 	}
 	if dir := theme.Dir(); dir != "" {
 		theme.WriteDefaults(dir) //nolint:errcheck // the files are starting points

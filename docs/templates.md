@@ -15,23 +15,20 @@ Both kinds use [Go templates](https://pkg.go.dev/text/template): plain text with
 
 ### Making one
 
-Each Markdown file in `<config>/templates/` is a template, named after the file: `meeting.md` is the template `meeting`. Names may use letters, digits, `_` and `-`. The first time the TUI or GUI starts, it writes an example, `meeting.md`:
+Each Markdown file in `<config>/templates/` is a template, named after the file: `meeting.md` is the template `meeting`. Names may use letters, digits, `_` and `-`.
 
-```markdown
----
-tags: [meeting]
----
-# {{.Title}}
+### The built-in templates
 
-{{.Weekday}} {{.Date}} · {{.Time}}
+When the TUI or GUI starts (or `katnotes new --template` runs), KatNotes writes these into the templates folder:
 
-## Attendees
+| Template | What it gives you |
+|---|---|
+| `daily` | a daily planner: Top 3, a schedule, tasks, notes and an end-of-day review. On Mondays it adds a line for the week's priorities. Tagged `daily`. |
+| `weekly` | a weekly review: wins, what didn't go well, lessons, next week's focus. Tagged `weekly`, with `week_of` set. |
+| `project` | goal, next steps and a log. Tagged `project`, with `status: active` and `started` set. |
+| `meeting` | attendees, notes and actions. Tagged `meeting`. |
 
-## Notes
-
-## Actions
-
-```
+They're ordinary files, so edit them however you like. Each one is written **once**. KatNotes notes which ones it has written in `templates/.defaults`, so a template you delete stays deleted, and a file of your own with the same name is never overwritten. New built-in templates in later versions are added the same way. To get a deleted one back, remove its name from `.defaults`.
 
 New and edited templates are picked up right away, with no reload needed.
 
@@ -43,7 +40,7 @@ New and edited templates are picked up right away, with no reload needed.
 | GUI | Ctrl+N, then choose it from the **Template** list in the new-page dialog |
 | CLI | `katnotes new --template meeting "Weekly sync"` (add `-t a,b` for extra tags) |
 
-Templates are for pages only. Journal days use the journal template (below).
+To have journal days start from a page template, such as the daily planner, see [Using a page template for journal days](#using-a-page-template-for-journal-days).
 
 ### Fields
 
@@ -108,7 +105,7 @@ journal_template = "# {{.Date}}\n\n"
 
 The date fields describe the **journal day**, not today. Opening next Monday's entry gives `Monday` and next Monday's date.
 
-There is no `{{.Title}}`: a journal day's title is its date. A misspelled field, or `{{.Title}}`, comes out empty, as in page templates.
+`{{.Title}}` is the day's title, which is its date: the same as `{{.Date}}`. A misspelled field comes out empty, as in page templates.
 
 ### Setting it
 
@@ -132,6 +129,16 @@ Pick whichever is easiest:
   ```
 
   A newline straight after the opening `"""` is dropped, so this starts with the heading. In the GUI, run `:reload` after editing the file.
+
+### Using a page template for journal days
+
+Set `journal_template` to `@` and a template's name to have every new day start from that page template instead:
+
+```sh
+katnotes config set journal_template @daily
+```
+
+In the GUI, pick it from the list under Settings → **Journal template**. The template is read each time a day is created, so edits to `templates/daily.md` apply to the next new day. It gets the journal fields above, so its `{{.Title}}` heading becomes the date. Its frontmatter is handled as described below.
 
 ### Frontmatter
 
@@ -191,35 +198,12 @@ There's no date arithmetic (such as "next Friday"), and fields can't come from o
 | Problem | Cause |
 |---|---|
 | `template: … unexpected …` when creating | a `{{` without a matching `}}`, or an `{{if}}` with no `{{end}}` |
-| `no template "x" (have: …)` | the file isn't `<config>/templates/x.md`, or its name uses characters other than letters, digits, `_` and `-` |
+| `no template "x" (have: …)` | the file isn't `<config>/templates/x.md`, or its name uses characters other than letters, digits, `_` and `-`. A `journal template:` prefix means `journal_template = "@x"` names it. |
 | a date in frontmatter shows up as `…T00:00:00Z` | put the value in quotes: `"{{.ID}}"` |
-| a field comes out empty | it's misspelled, or it doesn't exist for that kind (journals have no `{{.Title}}`) |
+| a field comes out empty | it's misspelled |
 | `journal template: frontmatter: …` | the frontmatter at the top of `journal_template` isn't valid YAML |
 
 ## Examples
-
-### Project page
-
-`templates/project.md`:
-
-```markdown
----
-tags: [project]
-status: active
-started: "{{.ID}}"
----
-# {{.Title}}
-
-## Goal
-
-## Next steps
-
-- [ ] 
-
-## Log
-
-- {{.Date}}: started
-```
 
 ### Book notes
 
@@ -244,23 +228,15 @@ Started {{.Weekday}} {{.Date}}.
 
 ### Daily journal with a weekly review
 
-In `config.toml`:
+The built-in `daily` template (`journal_template = "@daily"`) covers most daily planning. To add a weekly review to it on Fridays, put this near the end of `templates/daily.md`:
 
-```toml
-journal_template = """
-# {{.Weekday}} {{.Date}}
+```markdown
+{{- if eq .Weekday "Friday"}}
 
-## Tasks
-
-- [ ] 
-
-## Notes
-{{if eq .Weekday "Friday"}}
 ## Weekly review
 
 - What went well?
 - What didn't?
 - Next week's focus:
-{{end}}
-"""
+{{- end}}
 ```

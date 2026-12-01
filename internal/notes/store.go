@@ -161,8 +161,12 @@ type Store struct {
 	Root string
 	// JournalTemplate is a text/template for new journal entries. Fields:
 	// .Date (formatted with DateFormat), .ID, .Weekday, .Time. It may start
-	// with frontmatter, like a page template.
+	// with frontmatter, like a page template. "@name" uses the page
+	// template name from TemplatesDir instead, with .Title set to .Date.
 	JournalTemplate string
+	// TemplatesDir is the page templates folder, for "@name" journal
+	// templates.
+	TemplatesDir string
 	// DateFormat is the Go time layout used for journal titles and .Date.
 	DateFormat string
 	// Now is the clock; tests can override it.
@@ -612,6 +616,12 @@ func (s *Store) renderJournal(d time.Time) (string, error) {
 	if src == "" {
 		return "", nil
 	}
+	if name, ok := TemplateRef(src); ok {
+		var err error
+		if src, err = ReadTemplate(s.TemplatesDir, name); err != nil {
+			return "", fmt.Errorf("journal template: %w", err)
+		}
+	}
 	// missingkey=zero: a misspelled field renders empty, as in page templates.
 	tmpl, err := template.New("journal").Option("missingkey=zero").Parse(src)
 	if err != nil {
@@ -620,6 +630,7 @@ func (s *Store) renderJournal(d time.Time) (string, error) {
 	layout := s.dateLayout()
 	var buf bytes.Buffer
 	err = tmpl.Execute(&buf, map[string]string{
+		"Title":   d.Format(layout),
 		"Date":    d.Format(layout),
 		"ID":      d.Format(JournalIDLayout),
 		"Weekday": d.Weekday().String(),

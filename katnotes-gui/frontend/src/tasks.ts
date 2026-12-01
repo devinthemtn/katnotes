@@ -330,9 +330,12 @@ const LIST_PARTS = /^(\s*(?:>\s*)*)(?:((?:[-*+]|\d+[.)])\s+)(?:(\[(?: |x|X)\])(?
 // numbered list, and an unchecked box when the line is a task. Returns the
 // text that replaces the line and the cursor column in it, or null for a
 // normal Enter (not a list, or the cursor is inside the bullet or box).
+// The "> " lead of a quote (or callout) line, nested quotes included.
+const QUOTE_LEAD = /^\s*>(?:\s*>)*[ \t]?/;
+
 export function continueList(line: string, col: number): { text: string; col: number } | null {
   const m = line.match(LIST_PARTS);
-  if (!m) return null;
+  if (!m) return continueQuote(line, col);
   const head = m[0].length;
   if (line.slice(head).trim() === '') return { text: '', col: 0 };
   if (col < head) return null;
@@ -343,6 +346,20 @@ export function continueList(line: string, col: number): { text: string; col: nu
   const before = line.slice(0, col).replace(/\s+$/, '');
   const text = (col === head ? line.slice(0, head) : before) + '\n' + prefix + line.slice(col).replace(/^\s+/, '');
   return { text, col: (col === head ? head : before.length) + 1 + prefix.length };
+}
+
+// Enter on a quote or callout line: the new line starts with the same "> "
+// lead. An empty quote line is cleared instead, so Enter leaves the quote.
+function continueQuote(line: string, col: number): { text: string; col: number } | null {
+  const q = line.match(QUOTE_LEAD);
+  if (!q) return null;
+  const head = q[0].length;
+  if (line.slice(head).trim() === '') return { text: '', col: 0 };
+  if (col < head) return null;
+  const prefix = /\s$/.test(q[0]) ? q[0] : q[0] + ' ';
+  const before = col === head ? line.slice(0, head) : line.slice(0, col).replace(/\s+$/, '');
+  const text = before + '\n' + prefix + line.slice(col).replace(/^\s+/, '');
+  return { text, col: before.length + 1 + prefix.length };
 }
 
 // Tab / Shift+Tab on a list item with the cursor in or right after its bullet

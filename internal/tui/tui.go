@@ -39,7 +39,7 @@ func Run(app *cli.App) error {
 		theme.WriteDefaults(dir) //nolint:errcheck // the files are starting points
 	}
 	if dir := commands.TemplatesDir(); dir != "" {
-		notes.WriteExampleTemplate(dir) //nolint:errcheck // the example is a convenience
+		notes.WriteDefaultTemplates(dir) //nolint:errcheck // the defaults are a convenience
 	}
 	if d, err := config.Dir(); err == nil {
 		luacmd.WriteExamples(d) //nolint:errcheck // the examples are a convenience

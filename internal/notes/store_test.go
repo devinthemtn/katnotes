@@ -193,12 +193,12 @@ func TestJournalTemplateFrontmatter(t *testing.T) {
 
 func TestJournalTemplateMissingField(t *testing.T) {
 	s := newStore(t)
-	s.JournalTemplate = "# {{.Date}}{{.Title}}\n"
+	s.JournalTemplate = "# {{.Date}}{{.Titel}}\n{{.Title}}\n"
 	n, _, err := s.Today()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n.Body != "# 2026-11-16\n" {
+	if n.Body != "# 2026-11-16\n2026-11-16\n" {
 		t.Errorf("body %q", n.Body)
 	}
 }

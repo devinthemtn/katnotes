@@ -6,7 +6,7 @@
   import DOMPurify from 'dompurify';
   import { checkboxHTML, decorateTasks, taskLinks, taskLines, stripMeta, TASK_LINE, toggleTask, makeTask, continueList, indentList, setTaskLine, setTaskMetaLine, metaChips, setStampDone, dateState, today, ensureMetaBlock } from './tasks';
   import { metaContext, suggest, setTodoLinks, applySuggestion, shouldPairBrace, type MetaContext, type MetaStat, type Suggestion } from './metacomplete';
-  import { SLASH, matchSlash, mergeSlash, slashQuery, slashToken, expandSlash, applyUserResult, caretXY, type SlashCommand } from './slash';
+  import { SLASH, matchSlash, mergeSlash, calloutItems, slashQuery, slashToken, expandSlash, applyUserResult, caretXY, type SlashCommand } from './slash';
   import { linkQuery, linkSuggestions, linkMarkdown, linkText, applyLink, decorateLinks, keyOf, type NoteRef, type LinkSuggestion } from './links';
   import { rewriteImageSrc, imageFiles, isImage, assetName, fileToBase64, imageInsert } from './images';
   import EditorMenu from './EditorMenu.svelte';
@@ -144,7 +144,10 @@
   let slashPos = $state({ left: 0, top: 0, above: false });
   // Built-in plus user Lua commands (~/.config/katnotes/slash/*.lua).
   let allSlash: SlashCommand[] = $state(SLASH);
-  let slashItems = $derived(slashOpen ? matchSlash(slashQ, allSlash).slice(0, 6) : []);
+  // After /callout (or /cc) the menu lists callout types instead.
+  let slashCallout = $state(false);
+  let slashList = $derived(slashCallout ? calloutItems() : allSlash);
+  let slashItems = $derived(slashOpen ? matchSlash(slashQ, slashList).slice(0, 6) : []);
 
   // editor {key:value} metadata menu
   let metaOpen = $state(false);
@@ -234,7 +237,7 @@
       ['Paste / drop an image', 'In the editor: copies it into assets/ in the notes folder and inserts ![](../assets/…) (or /image to pick a file)'],
       [`${modLabel}+Enter`, 'In the editor: make the line a task, or check/uncheck it'],
       [`${modLabel}+Shift+K`, 'In the editor: delete the line (or every line in the selection)'],
-      ['Enter', 'On a list item or task: continue the list below; on an empty one: remove it'],
+      ['Enter', 'On a list item, task or > quote/callout line: continue it below; on an empty one: remove it'],
       ['[[', 'In the editor: link to a page or journal day; saved as a Markdown link'],
       [`L / ${modLabel}+Shift+L`, 'Link the note to another: pick it, and the link is added under ## Links (L outside text fields)'],
       [`T / ${modLabel}+Shift+G`, 'Edit the note’s tags, comma separated (T outside text fields)'],
@@ -383,6 +386,7 @@
   // closeMenus hides the editor's slash, {…} and [[ dropdowns.
   function closeMenus() {
     slashOpen = false;
+    slashCallout = false;
     metaOpen = false;
     linkOpen = false;
   }
@@ -1858,8 +1862,9 @@
   function updateSlash() {
     const l = caretLine();
     const q = l ? slashQuery(l.text.slice(0, l.col)) : null;
-    if (!bodyEl || q === null || !matchSlash(q, allSlash).length) {
+    if (!bodyEl || q === null || !matchSlash(q, slashList).length) {
       slashOpen = false;
+      slashCallout = false;
       return;
     }
     if (!slashOpen || q !== slashQ) slashSel = 0;
@@ -2006,7 +2011,14 @@
   async function acceptSlash(cmd: SlashCommand | undefined) {
     slashOpen = false;
     const l = caretLine();
-    if (!cmd || !l) return;
+    if (!cmd || !l) { slashCallout = false; return; }
+    if (cmd.action === 'callout' || cmd.callout) {
+      const r = expandSlash(l.text, l.col, cmd);
+      slashCallout = cmd.action === 'callout';
+      if (r) await replaceRange(l.start, l.end, r.line, l.start + r.col);
+      if (slashCallout) updateSlash();
+      return;
+    }
     if (cmd.action === 'image') {
       const r = expandSlash(l.text, l.col, cmd);
       if (r) await replaceRange(l.start, l.end, r.line, l.start + r.col);
@@ -2160,10 +2172,11 @@
       acceptSlash(slashItems[slashSel]);
     } else if (e.key === 'Escape') {
       slashOpen = false;
+      slashCallout = false;
     } else if (e.key === ' ' && !mod) {
       // Space expands only an exact name ("/today "); otherwise it's just a space.
-      const exact = allSlash.find((c) => c.name === slashQ);
-      if (!exact) { slashOpen = false; return false; }
+      const exact = slashList.find((c) => c.name === slashQ);
+      if (!exact) { slashOpen = false; slashCallout = false; return false; }
       acceptSlash(exact);
     } else {
       return false;

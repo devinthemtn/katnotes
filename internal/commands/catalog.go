@@ -29,6 +29,7 @@ const (
 func NewStore(cfg config.Config) *notes.Store {
 	s := notes.New(cfg.NotesDir)
 	s.JournalTemplate = cfg.JournalTemplate
+	s.TemplatesDir = TemplatesDir()
 	s.DateFormat = cfg.DateFormat
 	s.NoDoneDate = !cfg.TaskDoneDate
 	if cfg.TodoTxt.Enabled {

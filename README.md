@@ -26,7 +26,7 @@ The installer isn't code-signed yet, so Windows warns you before running it:
 | Options | `$XDG_CONFIG_HOME/katnotes/config.toml` (usually `~/.config/katnotes/config.toml`) |
 | Lua `/` commands (GUI editor) | `~/.config/katnotes/slash/<name>.lua` |
 | Lua `:` commands (TUI and GUI command window) | `~/.config/katnotes/commands/<name>.lua` |
-| Page templates | `~/.config/katnotes/templates/<name>.md` (an example `meeting.md` is written on first run) |
+| Page templates | `~/.config/katnotes/templates/<name>.md` (built-in `daily`, `weekly`, `project` and `meeting` are written once on startup) |
 | Colour themes | `~/.config/katnotes/themes/<name>.toml` (`light.toml` and `dark.toml` are written on first run), shared by the TUI and the GUI |
 | Command history, recent notes | `~/.config/katnotes/command_history` and `~/.config/katnotes/recent`, shared by the TUI and the GUI |
 | Sort orders, saved searches | `~/.config/katnotes/view.json`, shared by the TUI and the GUI |
@@ -57,7 +57,7 @@ editor = ""                 # falls back to $VISUAL, then $EDITOR, then nano/vim
 previewer = ""              # TUI "p" / :preview, GUI :preview window: Markdown viewer, e.g. "katdown" or "glow -p"; empty tries katdown, glow, frogmouth, mdcat
 previewer_mode = "auto"     # auto (glow/mdcat/bat/less… use the terminal, others open a window), terminal or window
 default_kind = "page"       # what `katnotes new` makes
-journal_template = "# {{.Date}}\n\n"   # fields: .Date .ID .Weekday .Time
+journal_template = "# {{.Date}}\n\n"   # fields: .Date .ID .Weekday .Time; or "@daily" to use templates/daily.md
 date_format = "yyyy-mm-dd"  # journal titles, and dates typed for new entries: dd/mm/yyyy, mm/dd/yyyy, dddd d mmmm yyyy… (or a Go layout)
 task_done_date = true       # checking a task adds {done:YYYY-MM-DD}
 tui_mouse = true            # TUI only (the GUI always has the mouse): click tabs/rows, double-click opens, wheel scrolls; hold shift to select text. false turns it off
@@ -109,6 +109,8 @@ A blockquote whose first line is `[!type]` shows in the GUI preview as a coloure
 > [!idea] Something to try
 > Body text, lists, code… all work in here.
 ```
+
+In the GUI editor, type `/callout` (or `/cc`) and pick a type from the list. Your custom types are included. The current line becomes the callout's first line of body text.
 
 Add your own types, or restyle the built-in ones, in `config.toml`. A new type needs a `color` (any CSS colour). `icon` and `title` are optional; the title defaults to the type name, capitalized. An unknown type stays a plain quote, as on GitHub. The TUI preview shows callouts as plain quotes. [katdown](https://github.com/devinthemtn/katdown) reads the same `[callouts]` tables from its own config.
 
@@ -336,7 +338,7 @@ The window has a sidebar (Pages, Journal, Tags and Tasks tabs, plus search) and 
 
 Only one KatNotes window runs at a time. `katnotes-gui --open page/<id>` opens that note, in the window that's already open if there is one (katTasks-gui's `open_note` uses this).
 
-In the editor, `/` at the start of a line or after a space opens a command menu: `/todo`, `/due`, `/pri`, `/start`, `/kattasks` (make the line a task and jump into its `{…}` block with value suggestions), `/today`, `/tomorrow`, `/yesterday`, `/time`, plus your own Lua commands (below).
+In the editor, `/` at the start of a line or after a space opens a command menu: `/todo`, `/due`, `/pri`, `/start`, `/kattasks` (make the line a task and jump into its `{…}` block with value suggestions), `/today`, `/tomorrow`, `/yesterday`, `/time`, `/image`, `/callout` (or `/cc`: pick a callout type and the line becomes `> [!TYPE]`), plus your own Lua commands (below).
 
 If a note is changed outside the app (by the CLI, the TUI or another editor), the GUI says so instead of overwriting it. Changes made elsewhere are picked up when the window regains focus.
 
@@ -355,7 +357,7 @@ If a note is changed outside the app (by the CLI, the TUI or another editor), th
 | `T` / Ctrl+Shift+G | edit the note's tags, comma separated; Enter saves (`T` outside text fields) |
 | Ctrl+Enter | make the line a task, or check/uncheck it |
 | Ctrl+Shift+K | delete the line (or every line in the selection) |
-| Enter | on a list item or task: continue the list below, with the same bullet, the next number, or a new unchecked box (Shift+Enter for a plain new line); on an empty item: remove it |
+| Enter | on a list item or task: continue the list below, with the same bullet, the next number, or a new unchecked box; on a quote or callout line: start the next line with `> ` (Shift+Enter for a plain new line); on an empty item or `> ` line: remove it |
 | `{` on a task line | start a `{key:value}` block: suggests `due`, `pri`, `start` and keys you've used, then values (dates like `today`, `fri`, `+3d` become `YYYY-MM-DD`) |
 | Ctrl+Space | on a task line: open those suggestions, adding the `{}` block if needed |
 | Ctrl+Shift+P (or `:`) | command palette, the same commands as the TUI's `:` (see [Command window](#command-window)) |
@@ -445,7 +447,7 @@ On an empty prompt, ↑ steps back through earlier commands and the most recent 
 
 ### Page templates
 
-Every `.md` file in `~/.config/katnotes/templates/` is a template for `new from <name> <title>`, the GUI's new-page dialog and `katnotes new --template`. Templates are Go text/templates with `{{.Title}}`, `{{.Date}}`, `{{.ID}}` (today as YYYY-MM-DD), `{{.Weekday}}` and `{{.Time}}`. Frontmatter in a template (tags, `status: draft`…) is copied to the new page. The full guide, covering page templates and `journal_template`, is in [docs/templates.md](docs/templates.md).
+Every `.md` file in `~/.config/katnotes/templates/` is a template for `new from <name> <title>`, the GUI's new-page dialog and `katnotes new --template`. Templates are Go text/templates with `{{.Title}}`, `{{.Date}}`, `{{.ID}}` (today as YYYY-MM-DD), `{{.Weekday}}` and `{{.Time}}`. Frontmatter in a template (tags, `status: draft`…) is copied to the new page. KatNotes ships `daily` (a daily planner), `weekly`, `project` and `meeting`; set `journal_template = "@daily"` to start every journal day as a planner. The full guide, covering page templates and `journal_template`, is in [docs/templates.md](docs/templates.md).
 
 ```markdown
 ---

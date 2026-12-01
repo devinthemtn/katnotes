@@ -66,7 +66,9 @@ func newCmd(a *App) *cobra.Command {
 				if kind == notes.KindJournal || body != "" {
 					return fmt.Errorf("--template makes a page and can't be combined with -j or -m")
 				}
-				src, terr := notes.ReadTemplate(a.env(nil).TemplatesPath(), tmpl)
+				dir := a.env(nil).TemplatesPath()
+				notes.WriteDefaultTemplates(dir) //nolint:errcheck // the defaults are a convenience
+				src, terr := notes.ReadTemplate(dir, tmpl)
 				if terr != nil {
 					return terr
 				}

@@ -1,6 +1,7 @@
 // Slash commands typed in the editor ("/today", "/todo", …). Everything here
 // produces plain text, so notes stay ordinary Markdown.
 import { applyTodo, ensureMetaBlock, today } from './tasks.ts';
+import { BUILTIN_CALLOUTS, calloutTypes } from './callouts.ts';
 
 export type SlashCommand = {
   name: string;
@@ -11,8 +12,11 @@ export type SlashCommand = {
   user?: boolean;
   // Task metadata key: make the line a task and move into its {key:…} block.
   meta?: string;
-  // App action run after the token is removed (image: pick a file to insert).
-  action?: 'image';
+  // App action run after the token is removed (image: pick a file to insert;
+  // callout: the token becomes "/" and the menu lists callout types).
+  action?: 'image' | 'callout';
+  // Callout type, for the items of the /callout picker.
+  callout?: string;
 };
 
 // What a user Lua command returned (mirrors luacmd.Result).
@@ -39,7 +43,23 @@ export const SLASH: SlashCommand[] = [
   { name: 'yesterday', desc: () => isoDate(-1), text: () => isoDate(-1) },
   { name: 'time', desc: () => timeNow(), text: () => timeNow() },
   { name: 'image', desc: () => 'Insert an image file (or paste / drop one)', action: 'image' },
+  { name: 'callout', desc: () => 'Coloured box  > [!NOTE]…', action: 'callout' },
+  { name: 'cc', desc: () => 'Coloured box (short for /callout)', action: 'callout' },
 ];
+
+// The /callout picker's items: one per callout type.
+export function calloutItems(): SlashCommand[] {
+  return calloutTypes().map((t) => ({ name: t.type, desc: () => `${t.icon} ${t.title}`, callout: t.type }));
+}
+
+// calloutLine makes `rest` (the line without the token) the first body line
+// of a callout of type `type`. Built-in types are written in capitals, as
+// on GitHub; configured ones as named.
+export function calloutLine(rest: string, type: string): { line: string; col: number } {
+  const marker = type in BUILTIN_CALLOUTS ? type.toUpperCase() : type;
+  const line = `> [!${marker}]\n> ${rest.trim()}`;
+  return { line, col: line.length };
+}
 
 // The partial command name being typed, if the text before the cursor ends
 // with a "/word" that starts the line or follows whitespace.
@@ -100,6 +120,8 @@ export function expandSlash(line: string, col: number, cmd: SlashCommand): { lin
   const q = slashQuery(line.slice(0, col));
   if (q === null) return null;
   const start = col - q.length - 1;
+  if (cmd.callout) return calloutLine(line.slice(0, start) + line.slice(col), cmd.callout);
+  if (cmd.action === 'callout') return { line: line.slice(0, start) + '/' + line.slice(col), col: start + 1 };
   if (cmd.action) return { line: line.slice(0, start) + line.slice(col), col: start };
   if (cmd.meta) {
     // Drop the token (and the space it leaves), then open the metadata block.
