@@ -98,6 +98,8 @@ heading = "#2ec4b6"
 
 Text inside `{{ }}` in a note, such as `{{follow up with Sam}}`, is highlighted in the preview of both apps (not inside code): `highlight` is its text colour and `highlight_bg` the background behind it. Theme files written before these existed simply use the built-in colours until you add them.
 
+Words starting with `@`, such as `@home`, `@alice` or `@errands/shop`, show as accent-coloured tags in the GUI preview. Click one to search your notes for it. The `@` has to start a word, so e-mail addresses aren't tags, and text in code and links is left alone.
+
 ### Callouts
 
 A blockquote whose first line is `[!type]` shows in the GUI preview as a coloured box with an icon and title, like GitHub's alerts. The five GitHub types work out of the box: `NOTE` (blue), `TIP` (green), `IMPORTANT` (purple), `WARNING` (amber) and `CAUTION` (red). The type is case-insensitive, and text after the marker replaces the title:

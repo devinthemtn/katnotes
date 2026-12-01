@@ -190,6 +190,8 @@ input:focus, textarea:focus, select:focus { border-color: var(--accent); }
 .preview .callout-icon { font-style: normal; }
 .preview a { color: var(--accent); }
 .preview mark.hl { background: var(--highlight-bg); color: var(--highlight); padding: 0 2px; border-radius: 3px; }
+.preview .at-tag { background: var(--accent-soft); color: var(--accent); border-radius: 4px; padding: 0 3px; cursor: pointer; white-space: nowrap; }
+.preview .at-tag:hover { text-decoration: underline; }
 .preview table { border-collapse: collapse; }
 .preview th, .preview td { border: 1px solid var(--border); padding: 4px 10px; }
 .preview img { max-width: 100%; height: auto; border-radius: 4px; }

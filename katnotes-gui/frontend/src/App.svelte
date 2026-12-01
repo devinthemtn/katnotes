@@ -2,6 +2,7 @@
   import { onMount, tick } from 'svelte';
   import { marked } from 'marked';
   import { highlightExtension } from './highlight';
+  import { decorateAtTags } from './attags';
   import { calloutExtension, calloutCSS, setCallouts } from './callouts';
   import DOMPurify from 'dompurify';
   import { checkboxHTML, decorateTasks, taskLinks, taskLines, stripMeta, TASK_LINE, toggleTask, makeTask, continueList, indentList, setTaskLine, setTaskMetaLine, metaChips, setStampDone, dateState, today, ensureMetaBlock } from './tasks';
@@ -331,11 +332,11 @@
   let preview = $derived(
     (void calloutsVersion, rewriteImageSrc(
       DOMPurify.sanitize(
-        decorateLinks(
+        decorateAtTags(decorateLinks(
           decorateTasks(marked.parse(draftBody, { async: false, gfm: true, breaks: false }) as string, todoEnabled ? taskLinks(draftBody) : undefined),
           (current as Note | null)?.kind ?? 'page',
           (kind, id) => linkKeys.has(`${kind}/${id}`),
-        ),
+        )),
       ),
     ))
   );
@@ -2196,6 +2197,12 @@
       else if (/^(https?:|mailto:)/i.test(href)) Browser.OpenURL(href).catch((err) => flash(errMsg(err), true));
       else if (href.startsWith('#')) document.getElementById(decodeURIComponent(href.slice(1)))?.scrollIntoView();
       else if (href) flash(`can't open ${href}`, true);
+      return;
+    }
+    const at = (e.target as HTMLElement).closest?.('.at-tag') as HTMLElement | null;
+    if (at?.dataset.at) {
+      e.preventDefault();
+      applySaved({ mode: 'text', text: '@' + at.dataset.at });
       return;
     }
     const kb = (e.target as HTMLElement).closest?.('button.kt-link') as HTMLElement | null;
