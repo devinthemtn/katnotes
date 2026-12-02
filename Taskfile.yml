@@ -181,6 +181,8 @@ tasks:
       IN_WSL:
         sh: grep -qi microsoft /proc/sys/kernel/osrelease 2>/dev/null && command -v cmd.exe >/dev/null && echo yes || true
     cmds:
+      # Ring the terminal bell when the install finishes, whether it succeeded or failed.
+      - defer: printf '\a'
       - echo "Building katnotes {{.VERSION}}..."
       - task: build
         silent: true
