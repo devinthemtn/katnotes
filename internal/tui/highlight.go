@@ -76,11 +76,16 @@ func markOutsideCode(l string) string {
 // of them inside a span. A span glamour wrapped onto several lines is
 // coloured line by line, leaving out the indent and the line's padding.
 func applyHighlights(out string) string {
+	return applySpans(out, hlOpen, hlClose, lipgloss.NewStyle().Foreground(highlightColor).Background(highlightBg))
+}
+
+// applySpans colours the text between the open and close runes in st, as
+// applyHighlights describes.
+func applySpans(out, hlOpen, hlClose string, st lipgloss.Style) string {
 	if !strings.Contains(out, hlOpen) {
 		return out
 	}
 	on := ""
-	st := lipgloss.NewStyle().Foreground(highlightColor).Background(highlightBg)
 	if s := st.Render("x"); strings.Count(s, "x") == 1 {
 		on, _, _ = strings.Cut(s, "x")
 	}

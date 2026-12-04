@@ -114,7 +114,7 @@ A blockquote whose first line is `[!type]` shows in the GUI preview as a coloure
 
 In the GUI editor, type `/callout` (or `/cc`) and pick a type from the list. Your custom types are included. The current line becomes the callout's first line of body text.
 
-Add your own types, or restyle the built-in ones, in `config.toml`. A new type needs a `color` (any CSS colour). `icon` and `title` are optional; the title defaults to the type name, capitalized. An unknown type stays a plain quote, as on GitHub. The TUI preview shows callouts as plain quotes. [katdown](https://github.com/devinthemtn/katdown) reads the same `[callouts]` tables from its own config.
+Add your own types, or restyle the built-in ones, in `config.toml`. A new type needs a `color` (any CSS colour). `icon` and `title` are optional; the title defaults to the type name, capitalized. An unknown type stays a plain quote, as on GitHub. The TUI preview shows the callout's icon and title in its colour, above the quoted body. Colours there can be hex, `rgb()` or a common CSS colour name. [katdown](https://github.com/devinthemtn/katdown) reads the same `[callouts]` tables from its own config.
 
 ```toml
 [callouts.idea]

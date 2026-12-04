@@ -94,7 +94,7 @@ func previewBody(body string, links []notes.BodyLink, sel int) string {
 		}
 		lines[n] = s
 	}
-	return markHighlights(strings.Join(lines, "\n"))
+	return markHighlights(markCallouts(strings.Join(lines, "\n")))
 }
 
 // highlightLink swaps the sentinels in rendered text for visible markers
@@ -124,7 +124,7 @@ func (m *model) renderWithLink(n *notes.Note) (string, int) {
 			out = r
 		}
 	}
-	out, line := highlightLink(applyHighlights(out))
+	out, line := highlightLink(applyCallouts(applyHighlights(out)))
 	fm := m.frontmatterView(full)
 	if line >= 0 {
 		line += strings.Count(fm, "\n")

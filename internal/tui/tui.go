@@ -34,6 +34,7 @@ func Run(app *cli.App) error {
 	termDark = lipgloss.HasDarkBackground()
 	t, themeErr := loadTheme(app.Cfg.ThemeFor(commands.AppTUI))
 	applyTheme(t)
+	setCallouts(app.Cfg.Callouts)
 	style := glamourStyle()
 	if dir := theme.Dir(); dir != "" {
 		theme.WriteDefaults(dir) //nolint:errcheck // the files are starting points
@@ -878,7 +879,7 @@ func (m *model) updatePreview() {
 				out = full.Body
 				if m.render != nil {
 					if r, err := m.render.Render(previewBody(full.Body, notes.BodyLinks(full), -1)); err == nil {
-						out = applyHighlights(r)
+						out = applyCallouts(applyHighlights(r))
 					}
 				}
 				out = m.frontmatterView(full) + out

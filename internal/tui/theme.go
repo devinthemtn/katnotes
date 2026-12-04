@@ -119,6 +119,8 @@ func (m *model) switchTheme(option string) {
 	applyTheme(t)
 	if cfg, err := config.Load(); err == nil {
 		m.app.Cfg.Theme, m.app.Cfg.TUITheme = cfg.Theme, cfg.TUITheme
+		m.app.Cfg.Callouts = cfg.Callouts
+		setCallouts(cfg.Callouts)
 	}
 	m.style = glamourStyle()
 	m.setItemHeight(m.list.Items())
