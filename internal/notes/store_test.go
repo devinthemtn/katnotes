@@ -520,3 +520,52 @@ func TestPlaceNewNeverOverwrites(t *testing.T) {
 		t.Errorf("new file = %q", b)
 	}
 }
+
+// An unreadable created: or updated: must not be written twice on save
+// (once from the field, once from Extra), which yaml then rejects with
+// "mapping key already defined".
+func TestSaveUnreadableDatesNoDuplicateKeys(t *testing.T) {
+	s := newStore(t)
+	n, err := s.Create(KindPage, "Dates", nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := "---\ntitle: Dates\ncreated: sometime last spring\nupdated: [2026]\n---\nbody\n"
+	if err := os.WriteFile(n.Path, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	n, err = s.Get(KindPage, n.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Save(n); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Get(KindPage, n.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Problem != "" {
+		t.Fatalf("saved note doesn't parse: %s", got.Problem)
+	}
+	data, _ := os.ReadFile(n.Path)
+	for _, k := range []string{"created:", "updated:"} {
+		if c := strings.Count(string(data), "\n"+k); c != 1 {
+			t.Errorf("%s written %d times:\n%s", k, c, data)
+		}
+	}
+}
+
+func TestToTimeNoZone(t *testing.T) {
+	var n Note
+	if err := parseNote([]byte("---\ncreated: 2026-01-02T03:04:05\nupdated: 2026-01-02T03:04:05.5\n---\n"), &n); err != nil {
+		t.Fatal(err)
+	}
+	want := time.Date(2026, 1, 2, 3, 4, 5, 0, time.Local)
+	if !n.Created.Equal(want) {
+		t.Errorf("created %v, want %v", n.Created, want)
+	}
+	if n.Updated.IsZero() || len(n.Extra) != 0 {
+		t.Errorf("updated %v, extra %v", n.Updated, n.Extra)
+	}
+}

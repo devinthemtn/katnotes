@@ -132,7 +132,7 @@ func toTime(v any) (time.Time, bool) {
 	case time.Time:
 		return t, true
 	case string:
-		for _, layout := range []string{time.RFC3339Nano, time.RFC3339, "2006-01-02 15:04:05", "2006-01-02T15:04", "2006-01-02"} {
+		for _, layout := range []string{time.RFC3339Nano, time.RFC3339, "2006-01-02T15:04:05.999999999", "2006-01-02 15:04:05.999999999", "2006-01-02T15:04", "2006-01-02"} {
 			if tm, err := time.ParseInLocation(layout, t, time.Local); err == nil {
 				return tm, true
 			}
@@ -187,6 +187,13 @@ func encodeFrontmatter(n *Note) ([]byte, error) {
 	}
 	keys := make([]string, 0, len(n.Extra))
 	for k := range n.Extra {
+		switch k {
+		case "title", "tags", "created", "updated":
+			// Already written above. An unreadable created: or updated:
+			// is parked in Extra by parseNote; writing it again would
+			// make a duplicate key the next parse rejects.
+			continue
+		}
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
