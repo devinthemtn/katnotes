@@ -92,7 +92,7 @@ func TestTemplates(t *testing.T) {
 		t.Fatal(err)
 	}
 	os.WriteFile(filepath.Join(dir, "bad name.md"), []byte("x"), 0o644)
-	if got := ListTemplates(dir); strings.Join(got, ",") != "daily,meeting,project,weekly" {
+	if got := ListTemplates(dir); strings.Join(got, ",") != "daily,learning,meeting,project,weekly" {
 		t.Fatalf("ListTemplates = %v", got)
 	}
 	src, err := ReadTemplate(dir, "meeting")
@@ -114,7 +114,7 @@ func TestTemplates(t *testing.T) {
 	if err != nil || n.Extra["status"] != "draft" || n.Title != "Review" || n.Body != "Review body\n" {
 		t.Fatalf("extra/title: %+v %v", n, err)
 	}
-	if _, err := ReadTemplate(dir, "nope"); err == nil || !strings.Contains(err.Error(), "have: daily, meeting") {
+	if _, err := ReadTemplate(dir, "nope"); err == nil || !strings.Contains(err.Error(), "have: daily, learning, meeting") {
 		t.Errorf("missing template: %v", err)
 	}
 	if _, err := s.CreateFromTemplate("Broken", "{{.Title", nil); err == nil {
@@ -132,7 +132,7 @@ func TestWriteDefaultTemplates(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(dir, "daily.md")); string(b) != "mine" {
 		t.Fatalf("user daily.md overwritten: %q", b)
 	}
-	if got := strings.Join(ListTemplates(dir), ","); got != "daily,meeting,project,weekly" {
+	if got := strings.Join(ListTemplates(dir), ","); got != "daily,learning,meeting,project,weekly" {
 		t.Fatalf("ListTemplates = %s", got)
 	}
 	// A deleted default stays deleted.
@@ -150,7 +150,7 @@ func TestWriteDefaultTemplates(t *testing.T) {
 	if err := WriteDefaultTemplates(dir); err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(ListTemplates(dir), ","); got != "daily,extra,meeting,project" {
+	if got := strings.Join(ListTemplates(dir), ","); got != "daily,extra,learning,meeting,project" {
 		t.Fatalf("after new default: %s", got)
 	}
 	b, _ := os.ReadFile(filepath.Join(dir, defaultsMarker))
@@ -172,7 +172,7 @@ func TestDefaultTemplatesRender(t *testing.T) {
 				t.Errorf("%s body:\n%s", d.Name, n.Body)
 			}
 			if !n.HasTag(d.Name) && d.Name != "daily" && d.Name != "weekly" {
-				// meeting/project tag themselves by name
+				// meeting/project/learning tag themselves by name
 				t.Errorf("%s tags = %v", d.Name, n.Tags)
 			}
 		}

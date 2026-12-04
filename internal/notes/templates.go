@@ -121,6 +121,45 @@ started: "{{.ID}}"
 
 - {{.Date}}: started
 `},
+	{"learning", `---
+tags: [learning]
+status: active
+started: "{{.ID}}"
+---
+# {{.Title}}
+
+Started {{.Date}} · Status: active
+
+## 1. Core question & why it matters
+
+- **Central question:** 
+- **Real-world hook:** 
+- **Scope boundary (leaving out for now):** 
+
+## 2. Ignorance log
+
+- [ ] 
+- [ ] 
+- [ ] 
+
+## 3. Source diet
+
+- **Primary sources (1–2):** 
+- **Stop rule:** drop a source after 20 min if it doesn't answer a live question
+
+## 4. Build & recall loops
+
+- **After each session:** close notes, write a 150-word summary or diagram from memory
+- **Concrete artifact:** 
+
+## 5. Reality check
+
+- **How I'll test it works:** 
+
+## 6. Session log
+
+- {{.Date}} — question: — clicked/broke: — next step: 
+`},
 }
 
 // defaultsMarker, in the templates folder, lists the defaults already

@@ -324,7 +324,7 @@ func TestRunFeatures(t *testing.T) {
 
 	tdir := env.TemplatesPath()
 	notes.WriteDefaultTemplates(tdir)
-	if got := values(Complete(env, "new from ")); !reflect.DeepEqual(got, []string{"daily ", "meeting ", "project ", "weekly "}) {
+	if got := values(Complete(env, "new from ")); !reflect.DeepEqual(got, []string{"daily ", "learning ", "meeting ", "project ", "weekly "}) {
 		t.Fatalf("template completion: %v", got)
 	}
 	r, err = Run(env, "new from meeting Weekly Sync")

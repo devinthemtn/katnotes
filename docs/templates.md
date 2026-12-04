@@ -27,6 +27,7 @@ When the TUI or GUI starts (or `katnotes new --template` runs), KatNotes writes 
 | `weekly` | a weekly review: wins, what didn't go well, lessons, next week's focus. Tagged `weekly`, with `week_of` set. |
 | `project` | goal, next steps and a log. Tagged `project`, with `status: active` and `started` set. |
 | `meeting` | attendees, notes and actions. Tagged `meeting`. |
+| `learning` | a learning plan: core question, ignorance log, source diet, build & recall loops, a reality check and a session log. Tagged `learning`, with `status: active` and `started` set. |
 
 They're ordinary files, so edit them however you like. Each one is written **once**. KatNotes notes which ones it has written in `templates/.defaults`, so a template you delete stays deleted, and a file of your own with the same name is never overwritten. New built-in templates in later versions are added the same way. To get a deleted one back, remove its name from `.defaults`.
 
