@@ -111,7 +111,9 @@ func TestClickTabsAndRows(t *testing.T) {
 		t.Errorf("a double click should open the editor (status %q, row %d)", m.status, m.lastClickRow)
 	}
 
-	hy := screenRow(t, m, "── November")
+	// Rows are grouped under "── <Month Year>" headers from each note's
+	// updated time; Groceries was just written, so it sits under this month.
+	hy := screenRow(t, m, "── "+m.selected().Updated.Format("January 2006"))
 	sel := m.list.Index()
 	mouse(m, tea.MouseButtonLeft, 5, hy)
 	if m.list.Index() != sel {
