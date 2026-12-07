@@ -343,6 +343,9 @@ kbd {
 .kt-badge { font-size: .8em; padding: 0 6px; border: 1px solid currentColor; border-radius: 999px; opacity: .7; white-space: nowrap; }
 button.kt-badge { background: none; color: inherit; cursor: pointer; }
 button.kt-badge:hover:not(:disabled) { opacity: 1; background: var(--accent-soft); }
+button.pin-toggle { background: none; border: 1px solid transparent; border-radius: 6px; padding: 0 4px; font-size: .9em; line-height: 1.6; cursor: pointer; opacity: .45; filter: grayscale(1); }
+button.pin-toggle:hover { opacity: 1; filter: none; }
+button.pin-toggle.on { opacity: 1; filter: none; background: var(--accent-soft); border-color: var(--accent); }
 button.kt-badge:disabled { cursor: default; }
 button.kt-badge.linked { color: var(--accent); }
 .item .warn { margin-right: 4px; color: var(--danger); }

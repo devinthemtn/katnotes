@@ -563,6 +563,24 @@
   });
   let noteTaskCount = $derived(noteTaskCounts.tasks);
   let noteLinkedCount = $derived(noteTaskCounts.linked);
+  async function togglePin() {
+    if (!current) return;
+    if (conflict) return flash('not changed: the note changed outside the app; resolve that first', true);
+    const on = current.extra?.pinned !== true;
+    try {
+      await flushSave();
+      const n = await api.SetPinned(current.kind, current.id, on);
+      // Our own write isn't an external edit.
+      if (n && current && keyOf(current) === keyOf(n) && !dirty) {
+        if (extWatch?.key === keyOf(n)) extWatch.stamp = n.stamp ?? extWatch.stamp;
+        current = { ...n, body: draftBody };
+      }
+      await refreshList();
+      flash(on ? 'pinned' : 'unpinned');
+    } catch (e) {
+      flash(errMsg(e), true);
+    }
+  }
   async function linkAllTasks() {
     if (!current) return;
     if (!todoEnabled) return openTodoSetup(() => linkAllTasks());
@@ -2538,6 +2556,9 @@
         />
         <div class="head-row">
           <span class="kind">{current.kind}/{current.id}</span>
+          <button class="pin-toggle" class:on={current.extra?.pinned === true} onclick={togglePin}
+            aria-pressed={current.extra?.pinned === true}
+            title={current.extra?.pinned === true ? 'Unpin note' : 'Pin note to the top of the list'}>📌</button>
           {#if noteTaskCount && (todoEnabled || current.todoLinks)}
             {@const all = noteLinkedCount === noteTaskCount}
             <button class="kt-badge" class:linked={all} disabled={all} onclick={linkAllTasks}

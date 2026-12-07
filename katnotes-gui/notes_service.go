@@ -564,6 +564,26 @@ func (s *NotesService) PushAllTasks(kind, id string) (*notes.Note, error) {
 	return n, err
 }
 
+// SetPinned pins (pinned: true) or unpins a note and returns it saved. It
+// leaves the file alone when the note is already in that state.
+func (s *NotesService) SetPinned(kind, id string, on bool) (*notes.Note, error) {
+	st := s.lock()
+	defer s.mu.Unlock()
+	k, err := notes.ParseKind(kind)
+	if err != nil {
+		return nil, err
+	}
+	n, err := st.Get(k, id)
+	if err != nil || n.Pinned() == on {
+		return n, err
+	}
+	if !on {
+		return st.UnsetField(n, notes.PinnedKey)
+	}
+	n, _, err = st.SetField(n, notes.PinnedKey, "true")
+	return n, err
+}
+
 // TodoFiles is where todo.txt sync would read and write, for the setup
 // dialog.
 type TodoFiles struct {

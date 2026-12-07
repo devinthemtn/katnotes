@@ -189,3 +189,25 @@ func TestLaunchHelpers(t *testing.T) {
 		t.Error("noteDir")
 	}
 }
+
+func TestServiceSetPinned(t *testing.T) {
+	s := newService(t)
+	must(s.Create("page", "Alpha", nil))
+	must(s.Create("page", "Bravo", nil))
+
+	n := must(s.SetPinned("page", "bravo", true))
+	if !n.Pinned() {
+		t.Fatal("not pinned")
+	}
+	if ns := must(s.List("page", "")); ns[0].ID != "bravo" {
+		t.Fatalf("pinned note should sort first: %s", ns[0].ID)
+	}
+	stamp := n.Stamp
+	if again := must(s.SetPinned("page", "bravo", true)); again.Stamp != stamp {
+		t.Error("pinning a pinned note should not rewrite it")
+	}
+	n = must(s.SetPinned("page", "bravo", false))
+	if _, ok := n.Extra[notes.PinnedKey]; ok || n.Pinned() {
+		t.Fatalf("still pinned: %+v", n.Extra)
+	}
+}
