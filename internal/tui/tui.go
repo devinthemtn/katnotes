@@ -78,8 +78,9 @@ const (
 	modeConfirm
 	modeHelp
 	modeCommand
-	modeSearch // the live "/" search bar
-	modeImage  // :image file picker
+	modeSearch    // the live "/" search bar
+	modeTagFilter // "/" on the Tags tab: narrow the tag list
+	modeImage     // :image file picker
 )
 
 type inputPurpose int
@@ -366,9 +367,9 @@ type model struct {
 	purpose inputPurpose
 
 	todoStamp string // todo.txt/done.txt stamp at the last sync
-	input   textinput.Model
-	confirm *notes.Note
-	help    viewport.Model
+	input     textinput.Model
+	confirm   *notes.Note
+	help      viewport.Model
 
 	cmdInput    textinput.Model     // the ":" command window
 	cmdSel      int                 // selected suggestion
@@ -382,23 +383,25 @@ type model struct {
 	img         *imagePicker        // :image file picker, while open
 	imgDir      string              // folder the last image was picked from
 
-	tagFilter   string
-	query       string
-	allTasks    bool                   // Tasks tab: list every task instead of notes with tasks
-	taskShow    string                 // Tasks tab, all-tasks view: "open", "done" or "all"
-	taskWhen    string                 // all-tasks view: notes.WhenAny, WhenOverdue or WhenWeek
-	pick        *pickView              // a list of notes from a command (:recent, :git status)
-	fmOpen      bool                   // preview shows the full frontmatter (F toggles)
-	recentPath  string                 // shared recent-notes file ("" disables)
-	dueTask     *taskItem              // task whose due date the input prompt is editing
-	links       *linkView              // b / f: show a note's backlinks or outgoing links
-	graph       *graphView             // gn / :graph: the notes around a note, or every note by links
-	results     map[string]notes.Match // kind/id -> match while searching
-	searchMode  notes.SearchMode       // name, tags or text ("/" bar; tab cycles)
-	searchInput textinput.Model
-	total       int                         // notes on the tab before searching (for "12 of 340")
-	sorts       map[notes.Kind]notes.SortBy // per-tab order ("s"), shared via view.json
-	viewPath    string                      // view.json ("" disables saving)
+	tagFilter    string
+	query        string
+	allTasks     bool                   // Tasks tab: list every task instead of notes with tasks
+	taskShow     string                 // Tasks tab, all-tasks view: "open", "done" or "all"
+	taskWhen     string                 // all-tasks view: notes.WhenAny, WhenOverdue or WhenWeek
+	pick         *pickView              // a list of notes from a command (:recent, :git status)
+	fmOpen       bool                   // preview shows the full frontmatter (F toggles)
+	recentPath   string                 // shared recent-notes file ("" disables)
+	dueTask      *taskItem              // task whose due date the input prompt is editing
+	links        *linkView              // b / f: show a note's backlinks or outgoing links
+	graph        *graphView             // gn / :graph: the notes around a note, or every note by links
+	results      map[string]notes.Match // kind/id -> match while searching
+	searchMode   notes.SearchMode       // name, tags or text ("/" bar; tab cycles)
+	searchInput  textinput.Model
+	tagInput     textinput.Model             // the Tags tab's filter bar
+	tagListQuery string                      // its text: narrows the Tags tab's rows
+	total        int                         // notes on the tab before searching (for "12 of 340")
+	sorts        map[notes.Kind]notes.SortBy // per-tab order ("s"), shared via view.json
+	viewPath     string                      // view.json ("" disables saving)
 
 	status  string
 	isErr   bool
@@ -476,6 +479,7 @@ func newModel(app *cli.App, style string) model {
 	m.taskShow = showOpen
 	m.searchMode = notes.SearchName
 	m.searchInput = newSearchInput()
+	m.tagInput = newTagFilterInput()
 	m.sorts = map[notes.Kind]notes.SortBy{}
 	if p, err := viewstate.Path(); err == nil {
 		m.viewPath = p
@@ -585,13 +589,18 @@ func (m *model) reload() {
 	case m.tab == tabTags:
 		if m.viewPath != "" {
 			for _, x := range viewstate.Load(m.viewPath).Searches {
-				items = append(items, savedItem{x})
+				if matchesTag(m.tagListQuery, x.Name, x.Text) {
+					items = append(items, savedItem{x})
+				}
 			}
 		}
 		var tags []notes.TagCount
 		tags, err = m.app.Store.SortedTags()
+		m.total = len(tags)
 		for _, t := range tags {
-			items = append(items, tagItem{t})
+			if matchesTag(m.tagListQuery, t.Tag) {
+				items = append(items, tagItem{t})
+			}
 		}
 	default:
 		kind := notes.KindPage
@@ -1076,6 +1085,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.updateCommand(msg)
 		case modeSearch:
 			return m.updateSearch(msg)
+		case modeTagFilter:
+			return m.updateTagFilter(msg)
 		case modeImage:
 			return m.updateImage(msg)
 		}
@@ -1160,6 +1171,12 @@ func (m model) updateNormal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.reload()
 			return m, nil
 		}
+		if m.tab == tabTags && m.tagListQuery != "" {
+			m.tagListQuery = ""
+			m.setStatus("tag filter cleared")
+			m.reload()
+			return m, nil
+		}
 		if m.query != "" || m.tagFilter != "" {
 			m.query, m.tagFilter = "", ""
 			m.setStatus("filters cleared")
@@ -1172,6 +1189,9 @@ func (m model) updateNormal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, m.startInput(inNew, "New page title: ", "")
 	case "/":
+		if m.tab == tabTags {
+			return m, m.openTagFilter()
+		}
 		return m, m.openSearch()
 	case "ctrl+p":
 		return m, m.openQuickOpen()
@@ -1511,9 +1531,11 @@ func (m *model) enter(isEnter bool) tea.Cmd {
 		}
 		return m.editCmdAt(&n, line)
 	case savedItem:
+		m.tagListQuery = ""
 		m.applySearch(it.s.Mode, it.s.Text)
 		return nil
 	case tagItem:
+		m.tagListQuery = ""
 		m.tagFilter = it.t.Tag
 		m.switchTab(tabPages)
 		m.setStatus("filtering by #" + it.t.Tag + " (esc clears)")
@@ -1697,6 +1719,9 @@ func (m model) View() string {
 	if m.query != "" {
 		filters = append(filters, fmt.Sprintf("%s %q · %d of %d", m.searchMode, m.query, len(m.noteItems()), m.total))
 	}
+	if m.tab == tabTags && m.tagListQuery != "" {
+		filters = append(filters, m.tagFilterText())
+	}
 	if m.pick != nil {
 		filters = append(filters, m.pick.title)
 	}
@@ -1751,6 +1776,8 @@ func (m model) View() string {
 		body = overlayBottom(body, m.commandDropdown())
 	case modeSearch:
 		bottom = m.searchBarView()
+	case modeTagFilter:
+		bottom = m.tagFilterBarView()
 	case modeInput:
 		body = overlayCenter(body, modal(m.inputTitle, m.input.View(), "enter ok · esc cancel", m.dialogWidth(), accentColor), m.width)
 	case modeConfirm:
@@ -1760,7 +1787,7 @@ func (m model) View() string {
 		body = overlayCenter(body, m.imagePickerView(), m.width)
 	}
 	switch m.mode {
-	case modeCommand, modeSearch:
+	case modeCommand, modeSearch, modeTagFilter:
 	default:
 		if m.status != "" {
 			if m.isErr {
@@ -1918,6 +1945,7 @@ var helpSections = []helpSec{
 		{"s", "sort Pages/Journal: modified · created · title (remembered)"},
 		{"t", "filter by tag"},
 		{"enter", "on the Tags tab: filter by that tag, or run a 🔎 saved search"},
+		{"/ (Tags tab)", "type to narrow the tags; enter picks the highlighted one, esc clears"},
 		{"esc", "clear search and tag filter (or close the links / graph / :recent list)"},
 		{"p / gx", "open the selected note in the Markdown previewer (config: previewer)"},
 		{"gb", "notes that link to the selected note (backlinks)"},
