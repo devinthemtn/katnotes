@@ -3,6 +3,7 @@
   import { marked } from 'marked';
   import { highlightExtension } from './highlight';
   import { decorateAtTags } from './attags';
+  import { matchesTag } from './tagfilter';
   import { calloutExtension, calloutCSS, setCallouts } from './callouts';
   import DOMPurify from 'dompurify';
   import { checkboxHTML, decorateTasks, taskLinks, taskLines, stripMeta, TASK_LINE, toggleTask, makeTask, continueList, indentList, setTaskLine, setTaskMetaLine, metaChips, setStampDone, dateState, today, ensureMetaBlock } from './tasks';
@@ -46,6 +47,9 @@
   let taskWhen = $state(loadPref('taskWhen', 'any') as 'any' | 'overdue' | 'week');
   let matches: Record<string, Match> = $state({});
   let tagFilter = $state('');
+  // The Tags tab's own filter box (narrows that list only).
+  let tagListQuery = $state('');
+  let tagListEl: HTMLInputElement | undefined = $state();
   let query = $state('');
   // Search box mode (shared semantics with the TUI's "/" bar, matched in Go).
   type SearchMode = 'name' | 'tags' | 'text';
@@ -58,6 +62,8 @@
   let searchMode = $state(loadPref('searchMode', 'name') as SearchMode);
   // Sort per tab and saved searches, shared with the TUI (view.json).
   let viewState: ViewStateT = $state({ sort: {}, searches: [] });
+  const filteredTags = $derived(tags.filter((t) => matchesTag(tagListQuery, t.tag)));
+  const filteredSearches = $derived((viewState.searches ?? []).filter((x) => matchesTag(tagListQuery, x.name, x.text)));
   const SORTS: Record<string, [string, string][]> = {
     page: [['updated', 'Modified'], ['created', 'Created'], ['title', 'Title A–Z']],
     journal: [['id', 'Date'], ['updated', 'Modified'], ['title', 'Title A–Z']],
@@ -252,7 +258,7 @@
       [`${modLabel}+F / ${modLabel}+K / /`, 'Focus search (/ outside text fields); Tab in the box switches Name (fuzzy title/filename) · Tags · Text'],
       [`${modLabel}+P`, 'Quick open: jump to any note by name (recent first)'],
       ['Sort', 'The list’s sort menu: modified, created or title (remembered per tab, shared with the TUI)'],
-      ['Tags tab', 'Click a tag to filter Pages and Journal, or a 🔎 saved search (:search save <name>)'],
+      ['Tags tab', 'Click a tag to filter Pages and Journal, or a 🔎 saved search (:search save <name>); type in its filter box to narrow the list, Enter picks the first, Esc clears'],
       ['clear', 'Remove the search and tag filter'],
     ]},
     { title: 'View', keys: [
@@ -656,6 +662,10 @@
   async function switchTab(t: Tab) {
     tab = t;
     await refreshList();
+    if (t === 'tags') {
+      await tick();
+      tagListEl?.focus();
+    }
   }
 
   async function openNew() {
@@ -733,6 +743,7 @@
 
   async function pickTag(t: string) {
     tagFilter = t;
+    tagListQuery = '';
     if (tab === 'tags' || tab === 'tasks') tab = 'page';
     await refreshList();
   }
@@ -775,6 +786,18 @@
       e.stopPropagation();
       query = '';
       refreshList();
+    }
+  }
+
+  function onTagFilterKey(e: KeyboardEvent) {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (filteredTags.length) pickTag(filteredTags[0].tag);
+      else if (filteredSearches.length) { tagListQuery = ''; applySaved(filteredSearches[0]); }
+    } else if (e.key === 'Escape' && tagListQuery) {
+      e.preventDefault();
+      e.stopPropagation();
+      tagListQuery = '';
     }
   }
 
@@ -2375,6 +2398,18 @@
           </select>
         </label>
       </div>
+    {:else if tab === 'tags'}
+      <div class="list-bar">
+        <input
+          class="tag-filter"
+          type="search"
+          placeholder="Filter tags…"
+          bind:value={tagListQuery}
+          bind:this={tagListEl}
+          onkeydown={onTagFilterKey}
+        />
+        <span class="hint">{tagListQuery.trim() ? `${filteredTags.length} of ${tags.length}` : `${tags.length} tag${tags.length === 1 ? '' : 's'}`}</span>
+      </div>
     {/if}
 
     {#if tagFilter || query}
@@ -2411,7 +2446,7 @@
           <li class="empty">{query || tagFilter ? 'No matching notes with tasks.' : `No tasks yet. Type /todo or press ${modLabel}+Enter on a line.`}</li>
         {/each}
       {:else if tab === 'tags'}
-        {#each viewState.searches ?? [] as x (x.name)}
+        {#each filteredSearches as x (x.name)}
           <li>
             <button class="item saved" onclick={() => applySaved(x)}>
               <span class="title">🔎 {x.name}</span>
@@ -2419,7 +2454,7 @@
             </button>
           </li>
         {/each}
-        {#each tags as t (t.tag)}
+        {#each filteredTags as t (t.tag)}
           <li>
             <button class="item" class:active={tagFilter === t.tag} onclick={() => pickTag(t.tag)}>
               <span class="title">#{t.tag}</span>
@@ -2427,7 +2462,7 @@
             </button>
           </li>
         {:else}
-          <li class="empty">No tags yet.</li>
+          <li class="empty">{tagListQuery.trim() ? 'No tags match.' : 'No tags yet.'}</li>
         {/each}
       {:else}
         {#each rows as row, ri ('header' in row ? 'h:' + row.header + ri : keyOf(row.note))}
