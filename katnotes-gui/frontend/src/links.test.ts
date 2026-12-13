@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { slugify, linkMarkdown, linkQuery, linkSuggestions, applyLink, resolveHref, decorateLinks, type NoteRef } from './links.ts';
+import { slugify, newPageTitle, linkMarkdown, linkQuery, linkSuggestions, applyLink, resolveHref, decorateLinks, type NoteRef } from './links.ts';
 
 const now = new Date(2026, 10, 17, 15, 0); // Tuesday
 const notes: NoteRef[] = [
@@ -61,4 +61,13 @@ test('decorateLinks', () => {
   assert.match(out, /<a class="note-link" data-kind="page" data-id="groceries" href="\.\.\/pages\/groceries\.md">/);
   assert.match(out, /class="note-link missing" data-kind="page" data-id="nope"/);
   assert.match(out, /<a href="https:\/\/x\.com">X/);
+});
+
+test('newPageTitle offers only names with no page', () => {
+  assert.equal(newPageTitle('', notes), null);
+  assert.equal(newPageTitle('   ', notes), null);
+  assert.equal(newPageTitle('groceries', notes), null);
+  assert.equal(newPageTitle('  Grow Lights!! ', notes), null);
+  assert.equal(newPageTitle('2026-11-17', notes), '2026-11-17'); // a journal id is not a page
+  assert.equal(newPageTitle('  Garden plan ', notes), 'Garden plan');
 });

@@ -9,7 +9,7 @@
   import { checkboxHTML, decorateTasks, taskLinks, taskLines, stripMeta, TASK_LINE, toggleTask, makeTask, continueList, indentList, setTaskLine, setTaskMetaLine, metaChips, setStampDone, dateState, today, ensureMetaBlock } from './tasks';
   import { metaContext, suggest, setTodoLinks, applySuggestion, shouldPairBrace, type MetaContext, type MetaStat, type Suggestion } from './metacomplete';
   import { SLASH, matchSlash, mergeSlash, calloutItems, slashQuery, slashToken, expandSlash, applyUserResult, caretXY, type SlashCommand } from './slash';
-  import { linkQuery, linkSuggestions, linkMarkdown, linkText, applyLink, decorateLinks, keyOf, type NoteRef, type LinkSuggestion } from './links';
+  import { linkQuery, linkSuggestions, newPageTitle, linkMarkdown, linkText, applyLink, decorateLinks, keyOf, type NoteRef, type LinkSuggestion } from './links';
   import { rewriteImageSrc, imageFiles, isImage, assetName, fileToBase64, imageInsert } from './images';
   import EditorMenu from './EditorMenu.svelte';
   import Backlinks from './components/Backlinks.svelte';
@@ -171,6 +171,8 @@
   let linkPos = $state({ left: 0, top: 0, above: false });
   // Every note (title and id), for the picker and for marking missing links.
   let linkTargets: NoteRef[] = $state([]);
+  // Name search on Pages with no page by that name: offer to create it.
+  let createOffer = $derived(tab === 'page' && searchMode === 'name' ? newPageTitle(query, linkTargets) : null);
   let linkKeys = $derived(new Set(linkTargets.map((n) => `${n.kind}/${n.id}`)));
   let linkItems: LinkSuggestion[] = $derived(linkOpen ? linkSuggestions(linkQ.q, linkTargets) : []);
   // Notes linking to the open note.
@@ -259,6 +261,7 @@
       [`${modLabel}+P`, 'Quick open: jump to any note by name (recent first)'],
       ['Sort', 'The list’s sort menu: modified, created or title (remembered per tab, shared with the TUI)'],
       ['Tags tab', 'Click a tag to filter Pages and Journal, or a 🔎 saved search (:search save <name>); type in its filter box to narrow the list, Enter picks the first, Esc clears'],
+      ['+ Create “…”', 'Shown under a Name search on Pages when no page has that name: creates it (with the tag filter, if any) and opens it'],
       ['clear', 'Remove the search and tag filter'],
     ]},
     { title: 'View', keys: [
@@ -698,6 +701,13 @@
     } catch (e) {
       flash(errMsg(e), true);
     }
+  }
+
+  async function createFromSearch() {
+    if (!createOffer) return;
+    newTitle = createOffer;
+    newTemplate = '';
+    await createNote();
   }
 
   async function openToday() {
@@ -2417,6 +2427,9 @@
         {#if tagFilter}<span class="chip">#{tagFilter}</span>{/if}
         {#if query}<span class="chip">{searchMode}: “{query}”</span>{/if}
         <button class="link" onclick={clearFilters}>clear</button>
+        {#if createOffer}
+          <button class="link create-offer" onclick={createFromSearch} title="Create a page named “{createOffer}”">+ Create “{createOffer}”</button>
+        {/if}
       </div>
     {/if}
 

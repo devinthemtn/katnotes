@@ -35,6 +35,16 @@ export function slugify(title: string): string {
   return out || 'untitled';
 }
 
+// newPageTitle is the title a "+ Create" button under the search box would
+// use: the trimmed query, or null when it is empty or a page with that slug
+// (the file Create would write) already exists.
+export function newPageTitle(query: string, targets: NoteRef[]): string | null {
+  const q = query.trim();
+  if (!q) return null;
+  const id = slugify(q);
+  return targets.some((n) => n.kind === 'page' && n.id === id) ? null : q;
+}
+
 export const linkDest = (kind: string, id: string) => `../${DIR[kind] ?? 'pages'}/${id}.md`;
 
 export function linkMarkdown(kind: string, id: string, text: string): string {
