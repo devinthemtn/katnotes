@@ -162,6 +162,25 @@ func TestDumpScreens(t *testing.T) {
 		os.WriteFile(dir+"/"+name+".txt", []byte(m.View()), 0o644) //nolint:errcheck
 	}
 	write("pages")
+	press(m, "/")
+	for _, r := range "garden" {
+		send(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+	}
+	write("search")
+	send(m, tea.KeyMsg{Type: tea.KeyEsc})
+	send(m, tea.KeyMsg{Type: tea.KeyTab})
+	write("focused")
+	send(m, tea.KeyMsg{Type: tea.KeyEsc})
+	press(m, "3")
+	press(m, "/")
+	write("tagfilter")
+	send(m, tea.KeyMsg{Type: tea.KeyEsc})
+	press(m, "1")
+	m.width = 80
+	m.layout()
+	write("pages-80")
+	m.width = 120
+	m.layout()
 	press(m, "4")
 	write("tasks")
 	press(m, "v")

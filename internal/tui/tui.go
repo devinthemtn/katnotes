@@ -16,7 +16,6 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/glamour"
 	"github.com/charmbracelet/lipgloss"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/devinthemtn/katnotes/internal/cli"
 	"github.com/devinthemtn/katnotes/internal/commands"
@@ -504,6 +503,9 @@ func newModel(app *cli.App, style string) model {
 	}
 	if todoStatus != "" && m.status == "" {
 		m.setStatus(todoStatus)
+	}
+	if m.status == "" {
+		m.setStatus(welcomeStatus)
 	}
 	return m
 }
@@ -1074,6 +1076,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.updateMouse(msg)
 
 	case tea.KeyMsg:
+		if m.status == welcomeStatus {
+			m.status = ""
+		}
 		switch m.mode {
 		case modeInput:
 			return m.updateInput(msg)
@@ -1187,7 +1192,7 @@ func (m model) updateNormal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if m.tab == tabJournal {
 			return m, m.startInput(inNew, "New journal date ("+notes.DatePattern(m.app.Store.DateFormat)+", empty = today): ", "")
 		}
-		return m, m.startInput(inNew, "New page title: ", "")
+		return m, m.startInput(inNew, "New page title: ", m.createOffer())
 	case "/":
 		if m.tab == tabTags {
 			return m, m.openTagFilter()
@@ -1774,10 +1779,14 @@ func (m model) View() string {
 	case modeCommand:
 		bottom = m.commandInputView()
 		body = overlayBottom(body, m.commandDropdown())
-	case modeSearch:
-		bottom = m.searchBarView()
-	case modeTagFilter:
-		bottom = m.tagFilterBarView()
+	case modeSearch, modeTagFilter:
+		if box, _, _, ok := m.searchBoxAt(); ok {
+			body = overlayCenter(body, box, m.width)
+		} else if m.mode == modeSearch {
+			bottom = m.searchBarView()
+		} else {
+			bottom = m.tagFilterBarView()
+		}
 	case modeInput:
 		body = overlayCenter(body, modal(m.inputTitle, m.input.View(), "enter ok · esc cancel", m.dialogWidth(), accentColor), m.width)
 	case modeConfirm:
@@ -1787,9 +1796,9 @@ func (m model) View() string {
 		body = overlayCenter(body, m.imagePickerView(), m.width)
 	}
 	switch m.mode {
-	case modeCommand, modeSearch, modeTagFilter:
+	case modeCommand:
 	default:
-		if m.status != "" {
+		if bottom == "" && m.status != "" {
 			if m.isErr {
 				bottom = errStyle.Render(m.status)
 			} else {
@@ -1800,18 +1809,7 @@ func (m model) View() string {
 	if m.mode == modeHelp {
 		return m.helpView()
 	}
-	help := statusStyle.Render(": commands · ? help · n new · enter/e edit · p preview · r rename · T tags · L link · dd delete · J today · / search · t tag · tab preview · l/h tabs · [ ] scroll preview · q quit")
-	if m.tab == tabTasks {
-		view := "v all tasks"
-		if m.allTasks {
-			view = "v notes · a done · x check · @ due · p priority"
-		}
-		help = statusStyle.Render(": commands · ? help · enter edit at task · " + view + " · / search · t tag · tab preview · l/h tabs · q quit")
-	}
-	if m.focusPreview {
-		help = statusStyle.Render("preview: n/N links · enter open · b/⌫ back · j/k scroll · space/ctrl+d/u page · gg/G ends · e edit · tab/esc list")
-	}
-	help = ansi.Truncate(help, m.width, "…")
+	help := m.hintLine(m.width)
 	return lipgloss.JoinVertical(lipgloss.Left, header, filterLine, body, bottom, help)
 }
 
@@ -1902,13 +1900,24 @@ type helpSec struct {
 	entries []helpEntry
 }
 
+// helpStart is the help's first section, full width above the rest: the
+// few keys someone new needs.
+var helpStart = helpSec{"Getting started", []helpEntry{
+	{"n", "new page (a journal entry on the Journal tab)"},
+	{"enter", "edit the selected note in $EDITOR"},
+	{"/", "search; no page by that name? enter creates it"},
+	{"1 2 3 4", "Pages / Journal / Tags / Tasks"},
+	{":", "every command, with completion"},
+	{"q", "quit"},
+}}
+
 var helpSections = []helpSec{
 	{"Navigation", []helpEntry{
 		{"↑/↓  j/k", "move selection"},
 		{"gg / G", "first / last item"},
 		{"ctrl+d / ctrl+u", "half a page down / up the list"},
 		{"ctrl+f / ctrl+b", "next / previous page of the list"},
-		{"tab", "focus the preview: j/k, ctrl+d/u, space, gg/G scroll it; tab or esc goes back"},
+		{"tab", "focus the preview pane: j/k, ctrl+d/u, space, gg/G scroll it; tab or esc goes back"},
 		{"n / N", "focused preview: highlight the next / previous link (then the notes linking here)"},
 		{"enter", "focused preview: open the highlighted link (note: show it · missing: create it · URL: browser)"},
 		{"b / backspace", "back to the note you followed a link from (b: in the focused preview)"},
@@ -1940,14 +1949,14 @@ var helpSections = []helpSec{
 		{"K", "all-tasks view: link the task to todo.txt for katTasks ([todo_txt] in config)"},
 	}},
 	{"Finding", []helpEntry{
-		{"/", "live search; tab switches Name (fuzzy title/filename) · Tags · Text"},
+		{"/", "live search in a box; tab switches Name (fuzzy title/filename) · Tags · Text; n (or enter on no match) creates the page"},
 		{"ctrl+p", "quick open: jump to any note by name (recent first)"},
 		{"s", "sort Pages/Journal: modified · created · title (remembered)"},
 		{"t", "filter by tag"},
 		{"enter", "on the Tags tab: filter by that tag, or run a 🔎 saved search"},
 		{"/ (Tags tab)", "type to narrow the tags; enter picks the highlighted one, esc clears"},
 		{"esc", "clear search and tag filter (or close the links / graph / :recent list)"},
-		{"p / gx", "open the selected note in the Markdown previewer (config: previewer)"},
+		{"p / gx", "open the selected note in an external Markdown previewer (config: previewer)"},
 		{"gb", "notes that link to the selected note (backlinks)"},
 		{"gf", "notes the selected note links to; enter on (missing) creates it"},
 		{"gn / :graph", "graph: the notes around the selected note, as a tree (+/- depth; :graph all lists every note)"},
@@ -1968,6 +1977,7 @@ const helpTwoColumns = 120
 // columns when there's room), then the commands.
 func helpBody(w int) string {
 	var b strings.Builder
+	b.WriteString(helpSectionsText([]helpSec{helpStart}, w) + "\n")
 	if w >= helpTwoColumns {
 		colW := (w - 2) / 2
 		split := 2 // Navigation, Notes | Tasks, Finding, General (about even)

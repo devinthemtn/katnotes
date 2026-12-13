@@ -44,6 +44,7 @@ func (m *model) openSearch() tea.Cmd {
 		m.searchMode = notes.SearchName
 	}
 	m.searchInput.SetValue(m.query)
+	m.searchInput.Width = max(m.dialogWidth()-4, 10) // the centred box
 	m.searchInput.CursorEnd()
 	return m.searchInput.Focus()
 }
@@ -61,6 +62,10 @@ func (m model) updateSearch(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "enter":
 		m.mode = modeNormal
 		m.searchInput.Blur()
+		// Nothing found by that name: enter offers to create the page.
+		if q := m.createOffer(); q != "" && len(m.noteItems()) == 0 {
+			return m, m.startInput(inNew, "New page title: ", q)
+		}
 		if m.query != "" {
 			m.setStatus(fmt.Sprintf("search %s %q · / edits · esc clears", m.searchMode, m.query))
 		}

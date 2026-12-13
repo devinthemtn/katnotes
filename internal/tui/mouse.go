@@ -18,7 +18,8 @@ import (
 //	row 0            tabs
 //	row 1            filter line
 //	rows 2…          the panes: list box at x [0, listW), preview after it
-//	row height-2     status / input line (the search bar while searching)
+//	row height-2     status / input line (the search bar while searching,
+//	                 when the window is too short for the centred box)
 //	row height-1     key hints
 
 // doubleClick is how close two clicks on one row must be to count as a
@@ -59,13 +60,27 @@ func (m model) updateMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	}
 
 	// Normal and search modes.
-	if m.mode == modeSearch && click && msg.Y == m.height-2 {
-		if md, ok := m.searchChipAt(msg.X); ok && md != m.searchMode {
-			m.searchMode = md
-			m.list.Select(0)
-			m.reload()
+	if m.mode == modeSearch || m.mode == modeTagFilter {
+		chipY, chipX := m.height-2, 0 // the one-line bar at the bottom
+		box, bx, by, inBox := m.searchBoxAt()
+		if inBox {
+			chipY, chipX = by+boxChipRow, bx+boxIndent
 		}
-		return m, nil
+		if click && m.mode == modeSearch && msg.Y == chipY {
+			if md, ok := m.searchChipAt(msg.X - chipX); ok && md != m.searchMode {
+				m.searchMode = md
+				m.list.Select(0)
+				m.reload()
+				return m, nil
+			}
+		}
+		// The rest of the box ignores the mouse; outside it rows still click.
+		if inBox && msg.X >= bx && msg.X < bx+lipgloss.Width(box) && msg.Y >= by && msg.Y < by+lipgloss.Height(box) {
+			return m, nil
+		}
+		if !inBox && msg.Y == m.height-2 {
+			return m, nil
+		}
 	}
 	if m.mode == modeNormal && click && msg.Y == 0 {
 		if t, ok := tabAt(msg.X); ok {

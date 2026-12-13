@@ -42,6 +42,7 @@ func newTagFilterInput() textinput.Model {
 func (m *model) openTagFilter() tea.Cmd {
 	m.mode = modeTagFilter
 	m.tagInput.SetValue(m.tagListQuery)
+	m.tagInput.Width = max(m.dialogWidth()-16, 10) // the centred box, after its prompt
 	m.tagInput.CursorEnd()
 	return m.tagInput.Focus()
 }

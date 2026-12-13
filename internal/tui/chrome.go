@@ -91,6 +91,12 @@ func modal(title, body, hint string, w int, color lipgloss.Color) string {
 	return box.Render(strings.Join(parts, "\n"))
 }
 
+// centerOrigin is the top-left corner of a bw×bh box centred in a
+// width×height area (overlayCenter's placement, also used to hit-test it).
+func centerOrigin(width, height, bw, bh int) (x, y int) {
+	return max((width-bw)/2, 0), max((height-bh)/2, 0)
+}
+
 // overlayCenter draws box over the middle of base, which is width columns
 // wide; the base shows on either side of the box.
 func overlayCenter(base, box string, width int) string {
@@ -100,8 +106,7 @@ func overlayCenter(base, box string, width int) string {
 		return box
 	}
 	bw := lipgloss.Width(box)
-	x := max((width-bw)/2, 0)
-	y := (len(bl) - len(xl)) / 2
+	x, y := centerOrigin(width, len(bl), bw, len(xl))
 	for i, line := range xl {
 		under := bl[y+i]
 		left := ansi.Truncate(under, x, "")

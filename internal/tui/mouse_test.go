@@ -150,12 +150,14 @@ func TestMouseInDialogsAndHelp(t *testing.T) {
 func TestClickSearchChipsAndCommands(t *testing.T) {
 	m := longModel(t)
 	press(m, "/")
-	line := ansi.Strip(strings.Split(m.View(), "\n")[m.height-2])
-	x := strings.Index(line, "Text")
-	if x < 0 {
-		t.Fatalf("search bar: %q", line)
+	// The search box is centred; its chip row reads "Name Tags Text".
+	y := screenRow(t, m, "Name  Tags  Text")
+	if y < 3 || y >= m.height-2 {
+		t.Fatalf("search chips on row %d, want the middle of the screen", y)
 	}
-	mouse(m, tea.MouseButtonLeft, x+1, m.height-2)
+	line := ansi.Strip(strings.Split(m.View(), "\n")[y])
+	x := ansi.StringWidth(line[:strings.Index(line, "Text")]) // columns, not bytes (│ is 3)
+	mouse(m, tea.MouseButtonLeft, x+1, y)
 	if m.searchMode != notes.SearchText {
 		t.Fatalf("search mode = %s", m.searchMode)
 	}
@@ -166,7 +168,7 @@ func TestClickSearchChipsAndCommands(t *testing.T) {
 		t.Fatalf("want suggestions, got %d", len(m.cmdComp.Items))
 	}
 	second := m.cmdComp.Items[1].Label
-	y := screenRow(t, m, " "+second+" ")
+	y = screenRow(t, m, " "+second+" ")
 	mouse(m, tea.MouseButtonLeft, 3, y)
 	if m.cmdSel != 1 {
 		t.Fatalf("clicked suggestion 1, selected %d", m.cmdSel)
@@ -202,7 +204,7 @@ func TestTabFocusesPreview(t *testing.T) {
 	if m.view.YOffset != 0 || m.list.Index() != sel {
 		t.Errorf("gg should go to the top of the note: offset %d", m.view.YOffset)
 	}
-	if v := ansi.Strip(m.View()); !strings.Contains(v, "tab/esc list") {
+	if v := ansi.Strip(m.View()); !strings.Contains(v, "tab/esc back to list") {
 		t.Error("focused hints missing")
 	}
 	tab()
