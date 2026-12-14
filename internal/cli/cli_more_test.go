@@ -136,3 +136,46 @@ func TestRunLua(t *testing.T) {
 		t.Error("unknown command should fail")
 	}
 }
+
+func TestClean(t *testing.T) {
+	notesDir, _ := setup(t)
+	mustRun(t, "new", "--no-edit", "Empty")
+	mustRun(t, "new", "--no-edit", "Full", "-m", "# Full\n\nhello")
+	mustRun(t, "journal", "2026-01-05", "--no-edit")
+	pages := filepath.Join(notesDir, "pages")
+
+	out := mustRun(t, "clean", "all", "-n")
+	if !strings.Contains(out, "page/empty") || strings.Contains(out, "page/full") || !strings.Contains(out, "journal/") {
+		t.Errorf("clean all -n:\n%s", out)
+	}
+	if _, err := os.Stat(filepath.Join(pages, "empty.md")); err != nil {
+		t.Fatal("dry run deleted page/empty")
+	}
+
+	if out, err := run(t, "clean", "pages"); err == nil || !strings.Contains(err.Error(), "aborted") { // no "y" on stdin
+		t.Errorf("clean pages without y: %v\n%s", err, out)
+	}
+	if _, err := run(t, "clean", "pages", "--json"); err == nil {
+		t.Error("clean --json without --force didn't refuse")
+	}
+
+	out = mustRun(t, "--json", "clean", "pages", "-f")
+	var got []struct{ Kind, ID string }
+	if err := json.Unmarshal([]byte(out), &got); err != nil || len(got) != 1 || got[0].ID != "empty" {
+		t.Errorf("clean pages --json -f = %s (%v)", out, err)
+	}
+	if _, err := os.Stat(filepath.Join(pages, "empty.md")); err == nil {
+		t.Error("page/empty still there")
+	}
+	if _, err := os.Stat(filepath.Join(pages, "full.md")); err != nil {
+		t.Error("page/full was deleted")
+	}
+
+	mustRun(t, "clean", "all", "--force")
+	if out := mustRun(t, "clean", "all", "-n"); !strings.Contains(out, "no empty notes") {
+		t.Errorf("after clean all: %s", out)
+	}
+	if _, err := run(t, "clean", "tags"); err == nil {
+		t.Error("clean tags gave no error")
+	}
+}

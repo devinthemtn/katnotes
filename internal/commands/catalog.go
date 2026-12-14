@@ -274,6 +274,10 @@ func init() {
 		{Name: "tasks", Desc: "Show tasks from every note: open|done|all, any|overdue|week", UI: true, Args: []Arg{
 			{Name: "filter", Kind: ArgChoice, Optional: true, Many: true, Choices: []string{"open", "done", "all", "any", "overdue", "week"}},
 		}},
+		{Name: "clean", Desc: "List notes nothing was written in (only frontmatter and the heading or template they were created with): all, journal or pages; add delete to remove them", Args: []Arg{
+			{Name: "scope", Kind: ArgChoice, Choices: []string{"all", "journal", "pages"}},
+			{Name: "confirm", Kind: ArgChoice, Optional: true, Choices: []string{"delete"}},
+		}, run: runClean},
 		{Name: "sync-tasks", Desc: "Update contains_task and kattasks in every note's frontmatter", run: runSyncTasks},
 		{Name: "sync-todo", Desc: "Sync linked {kt:…} tasks with todo.txt (katTasks): take tasks checked there into notes", run: runSyncTodo},
 		{Name: "import-task", Desc: "Bring an unlinked todo.txt (katTasks) task into this note (or today's journal) as a linked task", Args: []Arg{{Name: "task", Kind: ArgText, Rest: true, complete: unlinkedTodos}}, run: runImportTask},

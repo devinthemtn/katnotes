@@ -236,3 +236,44 @@ func runSearchRm(env *Env, args []string) (Result, error) {
 	}
 	return Result{Changed: true, Status: fmt.Sprintf("deleted saved search %q", args[0])}, nil
 }
+
+// runClean lists the notes in scope that nothing was written in, or with
+// "delete" deletes them.
+func runClean(env *Env, args []string) (Result, error) {
+	scope := strings.ToLower(args[0])
+	kind, err := notes.ParseCleanScope(scope)
+	if err != nil {
+		return Result{}, err
+	}
+	del := len(args) > 1 && strings.EqualFold(args[1], "delete")
+	empty, err := env.Store.EmptyNotes(kind)
+	if err != nil {
+		return Result{}, err
+	}
+	if len(empty) == 0 {
+		return Result{Status: "clean: no empty notes in " + scope}, nil
+	}
+	if !del {
+		r := Result{PickTitle: "Empty notes (" + scope + ")", Pick: []Choice{},
+			Status: fmt.Sprintf("%d empty note(s) · :clean %s delete removes them", len(empty), scope)}
+		for _, n := range empty {
+			r.Pick = append(r.Pick, Choice{Kind: n.Kind, ID: n.ID, Title: n.Title, Exists: true,
+				Detail: n.Key() + " · c: " + n.Created.Format("Jan 02 2006")})
+		}
+		return r, nil
+	}
+	var deleted []string
+	for _, n := range empty {
+		if err := env.Store.Delete(n.Kind, n.ID); err != nil {
+			r := Result{Changed: len(deleted) > 0}
+			return r, fmt.Errorf("clean: deleted %d of %d, then %s: %w", len(deleted), len(empty), n.Key(), err)
+		}
+		recent.Forget(env.recentPath(), n.Key()) //nolint:errcheck // a convenience
+		deleted = append(deleted, n.Key())
+	}
+	shown := deleted
+	if len(shown) > 5 {
+		shown = append(shown[:5:5], "…")
+	}
+	return Result{Changed: true, Status: fmt.Sprintf("clean: deleted %d empty note(s): %s", len(deleted), strings.Join(shown, ", "))}, nil
+}

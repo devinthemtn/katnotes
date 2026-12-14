@@ -109,8 +109,9 @@ func Parse(app, input string) (*Parsed, error) {
 // takes every remaining word.
 func bindArgs(spec *Spec, input string, toks []token) ([]string, error) {
 	var args []string
+	var owner []int // owner[k] is the index in spec.Args that args[k] belongs to
 	i := 0
-	for _, a := range spec.Args {
+	for ai, a := range spec.Args {
 		switch {
 		case i >= len(toks):
 			if !a.Optional {
@@ -122,27 +123,26 @@ func bindArgs(spec *Spec, input string, toks []token) ([]string, error) {
 				raw = toks[i].text
 			}
 			args = append(args, raw)
+			owner = append(owner, ai)
 			i = len(toks)
 		case a.Many:
 			for ; i < len(toks); i++ {
 				args = append(args, toks[i].text)
+				owner = append(owner, ai)
 			}
 		default:
 			args = append(args, toks[i].text)
+			owner = append(owner, ai)
 			i++
 		}
 	}
 	if i < len(toks) {
 		return nil, fmt.Errorf("%s: unexpected %q (usage: %s)", spec.Name, toks[i].text, spec.Usage())
 	}
-	for _, a := range spec.Args {
-		if len(a.Choices) == 0 {
-			continue
-		}
-		for _, v := range args {
-			if !contains(a.Choices, strings.ToLower(v)) {
-				return nil, fmt.Errorf("%s: %q isn't one of %s", spec.Name, v, strings.Join(a.Choices, ", "))
-			}
+	for k, v := range args {
+		a := spec.Args[owner[k]]
+		if len(a.Choices) > 0 && !contains(a.Choices, strings.ToLower(v)) {
+			return nil, fmt.Errorf("%s: %q isn't one of %s", spec.Name, v, strings.Join(a.Choices, ", "))
 		}
 	}
 	return args, nil

@@ -4,7 +4,6 @@
 package notes
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -14,7 +13,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"text/template"
 	"time"
 	"unicode"
 )
@@ -612,6 +610,11 @@ func (s *Store) createJournal(d time.Time, tags []string, body string) (*Note, e
 }
 
 func (s *Store) renderJournal(d time.Time) (string, error) {
+	return s.renderJournalAt(d, s.now().Format("15:04"))
+}
+
+// renderJournalAt renders the journal template for day d with clock as .Time.
+func (s *Store) renderJournalAt(d time.Time, clock string) (string, error) {
 	src := s.JournalTemplate
 	if src == "" {
 		return "", nil
@@ -622,21 +625,11 @@ func (s *Store) renderJournal(d time.Time) (string, error) {
 			return "", fmt.Errorf("journal template: %w", err)
 		}
 	}
-	// missingkey=zero: a misspelled field renders empty, as in page templates.
-	tmpl, err := template.New("journal").Option("missingkey=zero").Parse(src)
+	out, err := s.renderTemplate(src, d.Format(s.dateLayout()), d, clock)
 	if err != nil {
 		return "", fmt.Errorf("journal template: %w", err)
 	}
-	layout := s.dateLayout()
-	var buf bytes.Buffer
-	err = tmpl.Execute(&buf, map[string]string{
-		"Title":   d.Format(layout),
-		"Date":    d.Format(layout),
-		"ID":      d.Format(JournalIDLayout),
-		"Weekday": d.Weekday().String(),
-		"Time":    s.now().Format("15:04"),
-	})
-	return buf.String(), err
+	return out, nil
 }
 
 // Journal returns the journal entry for date d, creating it if needed.

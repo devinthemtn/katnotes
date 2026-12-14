@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"text/template"
+	"time"
 )
 
 // Page templates are Markdown files, <dir>/<name>.md, used by "new from
@@ -255,30 +256,39 @@ func ReadTemplate(dir, name string) (string, error) {
 	return string(data), err
 }
 
+// renderTemplate executes a page or journal template source: .Title is
+// title, .Date (in the store's DateFormat), .ID and .Weekday are day d, and
+// .Time is clock. missingkey=zero: a misspelled field renders empty.
+func (s *Store) renderTemplate(src, title string, d time.Time, clock string) (string, error) {
+	tmpl, err := template.New("note").Option("missingkey=zero").Parse(src)
+	if err != nil {
+		return "", err
+	}
+	layout := s.dateLayout()
+	var buf bytes.Buffer
+	err = tmpl.Execute(&buf, map[string]string{
+		"Title":   title,
+		"Date":    d.Format(layout),
+		"ID":      d.Format(JournalIDLayout),
+		"Weekday": d.Weekday().String(),
+		"Time":    clock,
+	})
+	return buf.String(), err
+}
+
 // CreateFromTemplate creates a page titled title from template source src.
 func (s *Store) CreateFromTemplate(title, src string, tags []string) (*Note, error) {
 	title = strings.TrimSpace(title)
 	if title == "" {
 		return nil, fmt.Errorf("%w: a page needs a title", ErrInvalidID)
 	}
-	tmpl, err := template.New("page").Option("missingkey=zero").Parse(src)
+	now := s.now()
+	out, err := s.renderTemplate(src, title, now, now.Format("15:04"))
 	if err != nil {
 		return nil, fmt.Errorf("template: %w", err)
 	}
-	now := s.now()
-	layout := s.dateLayout()
-	var buf bytes.Buffer
-	if err := tmpl.Execute(&buf, map[string]string{
-		"Title":   title,
-		"Date":    now.Format(layout),
-		"ID":      now.Format(JournalIDLayout),
-		"Weekday": now.Weekday().String(),
-		"Time":    now.Format("15:04"),
-	}); err != nil {
-		return nil, fmt.Errorf("template: %w", err)
-	}
 	var t Note
-	if err := parseNote(buf.Bytes(), &t); err != nil {
+	if err := parseNote([]byte(out), &t); err != nil {
 		return nil, fmt.Errorf("template: %w", err)
 	}
 	body := t.Body

@@ -826,3 +826,81 @@ func backlinksCmd(a *App) *cobra.Command {
 	}
 	return cmd
 }
+
+func cleanCmd(a *App) *cobra.Command {
+	var force, dryRun bool
+	cmd := &cobra.Command{
+		Use:   "clean <all|journal|pages>",
+		Short: "Delete notes nothing was written in (only frontmatter and the heading or template they were created with)",
+		Long: "Find the notes whose body, past the frontmatter and blank lines, is nothing,\n" +
+			"only the \"# Title\" heading, or still exactly what the journal template (or a\n" +
+			"page template) wrote when the note was created, and delete them. Today's\n" +
+			"journal entry is always kept. It lists them and asks first; -n only lists.",
+		Example:   "  katnotes clean journal -n\n  katnotes clean all --force",
+		ValidArgs: []string{"all", "journal", "pages"},
+		Args:      cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			kind, err := notes.ParseCleanScope(args[0])
+			if err != nil {
+				return err
+			}
+			empty, err := a.Store.EmptyNotes(kind)
+			if err != nil {
+				return err
+			}
+			type item struct {
+				Kind  notes.Kind `json:"kind"`
+				ID    string     `json:"id"`
+				Title string     `json:"title"`
+				Path  string     `json:"path"`
+			}
+			items := []item{}
+			for _, n := range empty {
+				items = append(items, item{n.Kind, n.ID, n.Title, n.Path})
+			}
+			if !a.jsonOut {
+				if len(empty) == 0 {
+					fmt.Fprintln(a.Out, "no empty notes")
+					return nil
+				}
+				tw := tabwriter.NewWriter(a.Out, 0, 2, 2, ' ', 0)
+				for _, n := range empty {
+					fmt.Fprintf(tw, "%s/%s\t%s\n", n.Kind, n.ID, n.Title)
+				}
+				if err := tw.Flush(); err != nil {
+					return err
+				}
+			}
+			if dryRun || len(empty) == 0 {
+				if a.jsonOut {
+					return a.printJSON(items)
+				}
+				return nil
+			}
+			if !force {
+				if a.jsonOut {
+					return fmt.Errorf("clean with --json needs --force or --dry-run (it can't ask)")
+				}
+				fmt.Fprintf(cmd.ErrOrStderr(), "delete these %d empty note(s)? [y/N] ", len(empty))
+				line, _ := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
+				if ans := strings.ToLower(strings.TrimSpace(line)); ans != "y" && ans != "yes" {
+					return fmt.Errorf("aborted")
+				}
+			}
+			for i, n := range empty {
+				if err := a.Store.Delete(n.Kind, n.ID); err != nil {
+					return fmt.Errorf("deleted %d of %d, then %s/%s: %w", i, len(empty), n.Kind, n.ID, err)
+				}
+				a.forgetRecent(&empty[i])
+			}
+			if a.jsonOut {
+				return a.printJSON(items)
+			}
+			fmt.Fprintf(a.Out, "deleted %d empty note(s)\n", len(empty))
+			return nil
+		},
+	}
+	cmd.Flags().BoolVarP(&force, "force", "f", false, "don't ask for confirmation")
+	cmd.Flags().BoolVarP(&dryRun, "dry-run", "n", false, "only list the empty notes")
+	return cmd
+}

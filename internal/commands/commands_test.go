@@ -490,3 +490,81 @@ func TestRunWikiLinks(t *testing.T) {
 		t.Errorf("second run: %+v %v", r, err)
 	}
 }
+
+func TestClean(t *testing.T) {
+	env := newEnv(t)
+	st := env.Store
+	if _, err := st.Create(notes.KindPage, "Blank", nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	mustCreate(t, env, "Kept") // "# Kept" only: empty too
+	if _, err := st.Create(notes.KindPage, "Written", nil, "# Written\n\nhello\n"); err != nil {
+		t.Fatal(err)
+	}
+	old, _, err := st.Journal(fixed.AddDate(0, 0, -1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := st.Today(); err != nil {
+		t.Fatal(err)
+	}
+	recent.Touch(env.recentPath(), old.Key()) //nolint:errcheck
+
+	r, err := Run(env, "clean journal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Changed || len(r.Pick) != 1 || r.Pick[0].ID != old.ID || !strings.Contains(r.Status, ":clean journal delete") {
+		t.Fatalf("clean journal = %+v", r)
+	}
+	if _, err := st.Get(notes.KindJournal, old.ID); err != nil {
+		t.Fatalf("preview deleted the entry: %v", err)
+	}
+
+	r, err = Run(env, "clean journal delete")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r.Changed || !strings.Contains(r.Status, "deleted 1") {
+		t.Fatalf("clean journal delete = %+v", r)
+	}
+	if _, err := st.Get(notes.KindJournal, old.ID); err == nil {
+		t.Error("empty journal entry still there")
+	}
+	if slices.Contains(recent.Load(env.recentPath()), old.Key()) {
+		t.Error("deleted note still in the recent list")
+	}
+	if ps, _ := st.List(notes.KindPage, notes.ListOpts{}); len(ps) != 3 {
+		t.Errorf("clean journal touched pages: %d left", len(ps))
+	}
+
+	if _, err := Run(env, "clean all delete"); err != nil {
+		t.Fatal(err)
+	}
+	all, _ := st.List("", notes.ListOpts{})
+	var left []string
+	for _, n := range all {
+		left = append(left, n.Key())
+	}
+	slices.Sort(left)
+	if want := []string{"journal/" + fixed.Format(notes.JournalIDLayout), "page/written"}; !slices.Equal(left, want) {
+		t.Errorf("after clean all delete: %v, want %v", left, want)
+	}
+
+	if r, err := Run(env, "clean pages"); err != nil || !strings.Contains(r.Status, "no empty notes") {
+		t.Errorf("clean pages = %+v, %v", r, err)
+	}
+	if _, err := Run(env, "clean tags"); err == nil {
+		t.Error("clean tags gave no error")
+	}
+}
+
+func TestCleanComplete(t *testing.T) {
+	env := newEnv(t)
+	if got := values(Complete(env, "clean ")); !slices.Equal(got, []string{"all ", "journal ", "pages "}) {
+		t.Errorf("clean <scope> completes to %v", got)
+	}
+	if got := values(Complete(env, "clean journal ")); !slices.Equal(got, []string{"delete "}) {
+		t.Errorf("clean journal <confirm> completes to %v", got)
+	}
+}

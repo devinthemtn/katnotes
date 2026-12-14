@@ -284,6 +284,7 @@ katnotes run [command] [args…] [--note <id>]   # run one of your Lua : command
 katnotes graph [id] [--depth N] [--tags] [--missing] [--no-journal] [--format text|dot|json]   # the link graph (with an id: around that note)
 katnotes attach <file> [id] [--alt text]   # copy an image into assets/; print its Markdown, or add it to the note
 katnotes assets ls|orphans [--delete]      # files in assets/; orphans: ones no note refers to
+katnotes clean all|journal|pages [-n] [-f]   # delete notes nothing was written in (asks first; -n only lists)
 katnotes config path|show|edit|set
 ```
 
@@ -426,6 +427,7 @@ return {
 | `graph [local\|all]` | the link graph: the GUI's graph view, or the TUI's list and tree (see [Graph](#graph)) |
 | `wikilinks [move]` | turn each `[[Page]]` (or `[[Page\|text]]`) in the note into a link to the page with that title (or whose id is its slug), creating the page when there is none; text in code is left alone. With `move`, the lines indented under a line with one link — a `[[Page]]`, or a Markdown link to a note such as one an earlier `wikilinks` or the GUI's `[[` picker wrote — move to that note: they become a new page's body, or go at the end of an existing page under `## From [This note](…)` |
 | `delete` | delete the note (asks first) |
+| `clean <all\|journal\|pages> [delete]` | list the notes nothing was written in: past the frontmatter and blank lines, they hold nothing, only their `# Title` heading, or still exactly what the journal template (or a page template) wrote when they were created. `delete` removes them. Today's journal entry is always kept |
 | `todo <task>` / `todo here <task>` | add `- [ ] task` to today's journal (or this note) without opening an editor; `{due:fri pri:h}` works like in the editor |
 | `pin` / `unpin` | keep the note at the top of the list (`pinned: true` in its frontmatter; shown with 📌) |
 | `new from <template> <title>` | create a page from a template (see below) |
