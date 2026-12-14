@@ -1,7 +1,11 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import Modal from './Modal.svelte';
   import appIcon from '../../../build/appicon.svg';
   import type { Spec as CmdSpec } from '../../bindings/github.com/devinthemtn/katnotes/internal/commands';
+  import { NotesService as api } from '../../bindings/github.com/devinthemtn/katnotes/katnotes-gui';
+  import type { UpdateInfo } from '../../bindings/github.com/devinthemtn/katnotes/katnotes-gui/models';
+  import { Browser } from '@wailsio/runtime';
   let {
     sections,
     catalog,
@@ -15,6 +19,40 @@
     version: string;
     onclose: () => void;
   } = $props();
+
+  // Update bar: checked when help opens (the Go side caches the answer).
+  let upd = $state<UpdateInfo | null>(null);
+  let updState = $state<'checking' | 'idle' | 'installing' | 'done' | 'error'>('checking');
+  let updErr = $state('');
+
+  function errMsg(e: unknown): string {
+    if (e && typeof e === 'object' && 'message' in e) return String((e as any).message);
+    return String(e);
+  }
+  async function check(fresh = false) {
+    updState = 'checking';
+    try {
+      upd = await api.CheckUpdate(fresh);
+      updState = 'idle';
+    } catch (e) {
+      updErr = errMsg(e);
+      updState = 'error';
+    }
+  }
+  async function install() {
+    updState = 'installing';
+    try {
+      await api.InstallUpdate();
+      updState = 'done';
+    } catch (e) {
+      updErr = errMsg(e);
+      updState = 'error';
+    }
+  }
+  function openRelease() {
+    if (upd?.releaseUrl) Browser.OpenURL(upd.releaseUrl).catch(() => {});
+  }
+  onMount(() => { check(); });
 
   function usage(c: CmdSpec): string {
     return [c.name, ...(c.args ?? []).map((a) => {
@@ -35,6 +73,31 @@
     </div>
     <span class="version-pill">katnotes-gui {version || 'dev'}</span>
   </header>
+  <div class="update-bar" class:has-update={upd?.newer && updState === 'idle'} aria-live="polite">
+    {#if updState === 'checking'}
+      <span class="hint">Checking for updates…</span>
+    {:else if updState === 'installing'}
+      <span>Downloading {upd?.latest}…</span>
+    {:else if updState === 'done'}
+      <span>{navigator.userAgent.includes('Windows') ? 'Installer started: KatNotes will close.' : `Updated to ${upd?.latest}: restarting…`}</span>
+    {:else if updState === 'error'}
+      <span class="update-err" title={updErr}>Update failed: {updErr}</span>
+      <button onclick={() => check(true)}>Retry</button>
+    {:else if upd?.newer}
+      <span><strong>{upd.latest}</strong> is available (you have {upd.current}).</span>
+      {#if upd.canInstall}
+        <button class="primary" onclick={install}>Update now</button>
+      {:else}
+        <button class="primary" onclick={openRelease}>Download</button>
+      {/if}
+    {:else if upd && !/^v?\d+\.\d+\.\d+/.test(upd.current)}
+      <span class="hint">Development build; the newest release is {upd.latest}.</span>
+      <button onclick={openRelease}>Release page</button>
+    {:else}
+      <span class="hint">✓ Up to date{upd ? ` (${upd.latest})` : ''}</span>
+      <button onclick={() => check(true)}>Check again</button>
+    {/if}
+  </div>
   <div class="help-body">
     {#each sections as sec (sec.title)}
       <h3>{sec.title}</h3>

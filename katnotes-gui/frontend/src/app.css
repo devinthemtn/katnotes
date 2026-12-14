@@ -273,6 +273,20 @@ input:focus, textarea:focus, select:focus { border-color: var(--accent); }
   padding: 3px 10px;
   white-space: nowrap;
 }
+.update-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 20px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+  flex-shrink: 0;
+  min-height: 44px;
+}
+.update-bar.has-update { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.update-bar button { flex-shrink: 0; }
+.update-err { color: var(--danger); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .help-body { overflow-y: auto; padding: 6px 20px 14px; min-height: 0; flex: 1; }
 .help-body h3 {
   font-size: 11px;
