@@ -21,6 +21,21 @@ type Callout struct {
 	Title string `toml:"title,omitempty" json:"title"`
 }
 
+// calloutsTemplate is the commented-out example Save puts at the end of
+// config.toml.
+const calloutsTemplate = `
+# Callouts: add your own "> [!type]" blocks, or restyle the built-in ones
+# (note, tip, important, warning, caution). Uncomment and edit, for example:
+#
+# [callouts.idea]
+# color = "#e0af68"   # any CSS color; required for a new type
+# icon = "💡"         # optional
+# title = "Idea"      # optional; defaults to the type name, capitalized
+#
+# [callouts.warning]  # restyle a built-in
+# color = "orange"
+`
+
 // BuiltinCallouts are the GitHub alert types, which work without config.
 var BuiltinCallouts = []string{"note", "tip", "important", "warning", "caution"}
 

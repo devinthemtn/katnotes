@@ -268,7 +268,8 @@ func Load() (Config, error) {
 	return cfg, nil
 }
 
-// Save writes cfg to the config file, creating the directory if needed.
+// Save writes cfg to the config file, creating the directory if needed. The
+// encoder drops comments, so the callouts template is added on every save.
 func Save(cfg Config) error {
 	p, err := Path()
 	if err != nil {
@@ -281,6 +282,7 @@ func Save(cfg Config) error {
 	if err := toml.NewEncoder(&buf).Encode(cfg); err != nil {
 		return err
 	}
+	buf.WriteString(calloutsTemplate)
 	return os.WriteFile(p, buf.Bytes(), 0o644)
 }
 

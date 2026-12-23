@@ -126,6 +126,8 @@ title = "Idea"
 color = "orange"
 ```
 
+KatNotes writes a commented-out copy of this example at the end of `config.toml`; uncomment it to start your own.
+
 Invalid entries are skipped and reported when the GUI loads its config.
 
 ## Finding notes
