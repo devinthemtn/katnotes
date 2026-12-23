@@ -620,6 +620,95 @@ func (s *Store) PushAllTasks(kind Kind, id string) (*Note, int, error) {
 	return n, count, nil
 }
 
+// UnlinkAllTasks removes the todo.txt link from every task in the note, done
+// ones included. The lines stay in todo.txt as plain tasks, without their
+// kn: and note: tags; done.txt is left alone. It returns how many tasks it
+// unlinked. As in Save, a todo.txt failure is reported (TakeTodoError), not
+// returned, once the note is written.
+func (s *Store) UnlinkAllTasks(kind Kind, id string) (*Note, int, error) {
+	if s.Todo == nil {
+		return nil, 0, errTodoOff
+	}
+	t := s.Todo
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	n, err := s.Get(kind, id)
+	if err != nil {
+		return nil, 0, err
+	}
+	if !HasTodoLinks(n.Body) {
+		return n, 0, nil
+	}
+	b, err := t.begin(s.now(), s.NoDoneDate)
+	if err != nil {
+		return nil, 0, err
+	}
+	// Take in tasks checked in katTasks first: after this they no longer sync.
+	if _, err := b.prepare(n); err != nil {
+		return nil, 0, err
+	}
+	lines := strings.Split(n.Body, "\n")
+	var ids []string
+	for _, tk := range ParseTasks(n.Body) {
+		v := linkValue(tk)
+		if v == "" {
+			continue
+		}
+		l, cr := strings.CutSuffix(lines[tk.Line], "\r")
+		l, _ = SetLineMeta(l, MetaLink, "")
+		if cr {
+			l += "\r"
+		}
+		lines[tk.Line] = l
+		ids = append(ids, v)
+	}
+	n.Body = strings.Join(lines, "\n")
+	n.Updated = s.now()
+	if err := s.write(n, false); err != nil {
+		return nil, 0, err
+	}
+	n.Snippet = snippet(n.Body)
+	for _, v := range ids {
+		if l := b.todo.Find(TodoIDTag, v); l != nil {
+			if s.linkedElsewhere(l, n, v) {
+				continue
+			}
+			l.Text = withoutLink(l.Text)
+		}
+		if _, ok := b.state.Done[v]; ok {
+			delete(b.state.Done, v)
+			b.stateChanged = true
+		}
+	}
+	if err := b.commit(); err != nil {
+		s.reportTodoError(err)
+	}
+	return n, len(ids), nil
+}
+
+// linkedElsewhere reports whether l belongs to a note other than n that
+// still has a task with link ID id (a task copied between notes).
+func (s *Store) linkedElsewhere(l *todotxt.Line, n *Note, id string) bool {
+	key, ok := l.Tag(TodoNoteTag)
+	if !ok || key == noteKey(n) {
+		return false
+	}
+	other, err := s.GetKey(key)
+	if err != nil {
+		return false
+	}
+	return slices.ContainsFunc(ParseTasks(other.Body), func(t Task) bool { return linkValue(t) == id })
+}
+
+// withoutLink drops the kn: and note: tags from a todo.txt line's text.
+func withoutLink(text string) string {
+	words := slices.DeleteFunc(strings.Fields(text), func(w string) bool {
+		k, ok := todotxt.IsTag(w)
+		return ok && (k == TodoIDTag || k == TodoNoteTag)
+	})
+	return strings.Join(words, " ")
+}
+
 func (t *TodoSync) forget(id string) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()

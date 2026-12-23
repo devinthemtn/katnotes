@@ -564,6 +564,19 @@ func (s *NotesService) PushAllTasks(kind, id string) (*notes.Note, error) {
 	return n, err
 }
 
+// UnlinkAllTasks removes the todo.txt (katTasks) link from every task in a
+// note; the todo.txt lines stay as plain tasks. It returns the saved note.
+func (s *NotesService) UnlinkAllTasks(kind, id string) (*notes.Note, error) {
+	st := s.lock()
+	defer s.mu.Unlock()
+	k, err := notes.ParseKind(kind)
+	if err != nil {
+		return nil, err
+	}
+	n, _, err := st.UnlinkAllTasks(k, id)
+	return n, err
+}
+
 // SetPinned pins (pinned: true) or unpins a note and returns it saved. It
 // leaves the file alone when the note is already in that state.
 func (s *NotesService) SetPinned(kind, id string, on bool) (*notes.Note, error) {

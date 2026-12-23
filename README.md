@@ -198,6 +198,7 @@ With `enabled = true` under `[todo_txt]`, a task can be linked to a line in the 
 - With linking on, the GUI preview shows a button at the end of each task: ⇄ (not linked; click to link), ⇄… (links on save) or ⇄ ✓ (linked).
 - Notes with linked tasks get `kattasks: true` in their frontmatter and show ⇄ after their title in both apps' lists. The TUI's all-tasks view marks each linked task "⇄ katTasks".
 - The GUI's note header has a ⇄ katTasks button while the note has tasks: it shows how many are linked (`2/5`, counting linked and open tasks), and clicking it links the open ones; done tasks are skipped. Once every open task is linked it shows ⇄ katTasks ✓.
+- To unlink a note, right-click it in the GUI's sidebar and pick **Unlink from katTasks**. Every `kt:` link is removed from the note, and its lines stay in todo.txt as plain tasks, without `kn:` and `note:`. Linking the note again adds new todo.txt lines; to reconnect an existing line, use `:import-task`, which adds it to the note as a new task.
 - The done state of each ID at the last sync is kept in `todo-sync.json` in the config folder.
 
 Searching is plain grep:
@@ -340,6 +341,8 @@ Every command accepts `--json` for scripting. The commands shared with the comma
 ## GUI
 
 The window has a sidebar (Pages, Journal, Tags and Tasks tabs, plus search) and an editor with edit, split and preview modes. Notes autosave as you type. A collapsible table above the editor shows the frontmatter, and task boxes in the preview can be clicked.
+
+Right-click a note in the Pages, Journal or Tasks list to open it in the external editor or previewer, pin or unpin it, link its tasks to katTasks or unlink them, or delete it.
 
 Only one KatNotes window runs at a time. `katnotes-gui --open page/<id>` opens that note, in the window that's already open if there is one (katTasks-gui's `open_note` uses this).
 

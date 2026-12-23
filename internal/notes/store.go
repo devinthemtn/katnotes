@@ -679,12 +679,17 @@ func (s *Store) writeSynced(n *Note, exclusive bool) error {
 		return werr
 	}
 	if serr != nil {
-		s.todoErr = fmt.Errorf("todo.txt: %w", serr)
-		if s.OnTodoError != nil {
-			s.OnTodoError(s.todoErr)
-		}
+		s.reportTodoError(serr)
 	}
 	return nil
+}
+
+// reportTodoError keeps a todo.txt failure for TakeTodoError.
+func (s *Store) reportTodoError(err error) {
+	s.todoErr = fmt.Errorf("todo.txt: %w", err)
+	if s.OnTodoError != nil {
+		s.OnTodoError(s.todoErr)
+	}
 }
 
 // TakeTodoError returns the last todo.txt sync failure since the previous

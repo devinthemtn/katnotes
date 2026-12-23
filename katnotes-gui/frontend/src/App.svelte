@@ -14,6 +14,7 @@
   import EditorMenu from './EditorMenu.svelte';
   import Backlinks from './components/Backlinks.svelte';
   import NewNoteDialog from './components/NewNoteDialog.svelte';
+  import ContextMenu, { type ContextItem } from './components/ContextMenu.svelte';
   import DeleteDialog from './components/DeleteDialog.svelte';
   import FrontmatterDialog from './components/FrontmatterDialog.svelte';
   import HelpDialog from './components/HelpDialog.svelte';
@@ -91,6 +92,9 @@
   let newTemplate = $state(''); // page template name, '' for a blank page
   let templates: string[] = $state([]);
   let deleteOpen = $state(false);
+  let deleteTarget: Note | null = $state(null);
+  // The sidebar's right-click menu.
+  let noteMenu = $state<{ x: number; y: number; note: Note } | null>(null);
   let settingsOpen = $state(false);
   let helpOpen = $state(false);
   let todoSetupOpen = $state(false);
@@ -572,44 +576,99 @@
   });
   let noteTaskCount = $derived(noteTaskCounts.tasks);
   let noteLinkedCount = $derived(noteTaskCounts.linked);
-  async function togglePin() {
-    if (!current) return;
-    if (conflict) return flash('not changed: the note changed outside the app; resolve that first', true);
-    const on = current.extra?.pinned !== true;
+  const isOpenNote = (n: Note) => !!current && keyOf(current) === keyOf(n);
+  // Change a note's file through Go (change returns it saved). When it is
+  // the open note, unsaved edits are saved first and the result is taken into
+  // the editor. Returns whether it was changed; failures are flashed.
+  async function changeNote(target: Note, failed: string, change: () => PromiseLike<Note | null>): Promise<boolean> {
     try {
-      await flushSave();
-      const n = await api.SetPinned(current.kind, current.id, on);
+      if (isOpenNote(target)) {
+        await flushSave();
+        if (conflict) {
+          flash(`${failed}: the note changed outside the app; resolve that first`, true);
+          return false;
+        }
+        if (saveState === 'error') return false; // save said why
+      }
+      const n = await change();
       // Our own write isn't an external edit.
-      if (n && current && keyOf(current) === keyOf(n) && !dirty) {
+      if (n && isOpenNote(n) && !dirty) {
         if (extWatch?.key === keyOf(n)) extWatch.stamp = n.stamp ?? extWatch.stamp;
+        if (n.body !== draftBody && n.body !== draftBody + '\n') adoptBody(n.body);
         current = { ...n, body: draftBody };
       }
-      await refreshList();
-      flash(on ? 'pinned' : 'unpinned');
+      return true;
     } catch (e) {
       flash(errMsg(e), true);
+      return false;
     }
   }
-  async function linkAllTasks() {
-    if (!current) return;
-    if (!todoEnabled) return openTodoSetup(() => linkAllTasks());
-    if (conflict) return flash('not linked: the note changed outside the app; resolve that first', true);
-    const count = noteTaskCount - noteLinkedCount;
+  async function togglePin(note: Note | null = current) {
+    if (!note) return;
+    const on = note.extra?.pinned !== true;
+    if (!(await changeNote(note, 'not changed', () => api.SetPinned(note.kind, note.id, on)))) return;
+    await refreshList();
+    flash(on ? 'pinned' : 'unpinned');
+  }
+  async function linkAllTasks(note: Note | null = current) {
+    if (!note) return;
+    if (!todoEnabled) return openTodoSetup(() => linkAllTasks(note));
+    const count = isOpenNote(note) ? noteTaskCount - noteLinkedCount : (note.todoTasks ?? 0) - (note.todoLinks ?? 0);
+    if (!(await changeNote(note, 'not linked', () => api.PushAllTasks(note.kind, note.id)))) return;
+    await afterLinking(`linked ${count} task(s) to katTasks (todo.txt)`);
+  }
+  // Remove every task's katTasks link; the todo.txt lines stay as plain tasks.
+  async function unlinkAllTasks(note: Note) {
+    if (!todoEnabled) return openTodoSetup(() => unlinkAllTasks(note));
+    if (!(await changeNote(note, 'not unlinked', () => api.UnlinkAllTasks(note.kind, note.id)))) return;
+    await afterLinking(`unlinked ${note.title} from katTasks · its tasks stay in todo.txt`);
+  }
+  async function afterLinking(done: string) {
     try {
-      await flushSave();
-      const n = await api.PushAllTasks(current.kind, current.id);
-      // Our own write isn't an external edit.
-      if (n && current && keyOf(current) === keyOf(n) && !dirty) {
-        if (extWatch?.key === keyOf(n)) extWatch.stamp = n.stamp ?? extWatch.stamp;
-        adoptBody(n.body);
-        current = { ...n, body: draftBody };
-      }
       const m = await api.TodoError();
-      flash(m || `linked ${count} task(s) to katTasks (todo.txt)`, !!m);
+      flash(m || done, !!m);
       taskNotes = (await api.Tasks()) ?? [];
       await refreshList();
     } catch (e) {
       flash(errMsg(e), true);
+    }
+  }
+
+  function openNoteMenu(e: MouseEvent, note: Note) {
+    e.preventDefault();
+    let { clientX: x, clientY: y } = e;
+    if (!x && !y) {
+      // Opened with the keyboard's Menu key.
+      const b = (e.currentTarget as HTMLElement).getBoundingClientRect();
+      x = b.left + 16;
+      y = b.bottom;
+    }
+    noteMenu = { x, y, note };
+  }
+  function noteMenuItems(n: Note): ContextItem[] {
+    const links = n.todoLinks ?? 0;
+    const out: ContextItem[] = [
+      { label: 'Open in external editor', run: () => openNoteExternal(n) },
+      { label: 'Open in previewer', run: () => openInPreviewer(n) },
+      { label: n.extra?.pinned === true ? 'Unpin' : 'Pin', separator: true, run: () => togglePin(n) },
+    ];
+    if (links < (n.todoTasks ?? 0)) out.push({ label: 'Link tasks to katTasks', run: () => linkAllTasks(n) });
+    if (links > 0) out.push({ label: 'Unlink from katTasks', run: () => unlinkAllTasks(n) });
+    out.push({ label: 'Delete…', danger: true, separator: true, run: () => askDelete(n) });
+    return out;
+  }
+  // The note is opened here too, so edits made in the other editor show up.
+  async function openNoteExternal(n: Note) {
+    await open(n.kind, n.id);
+    if (isOpenNote(n)) await openExternal();
+  }
+  async function openInPreviewer(n: Note) {
+    if (isOpenNote(n)) await flushSave();
+    try {
+      await api.OpenPreviewer(n.kind, n.id);
+      flash(`opened ${keyOf(n)} in the previewer`);
+    } catch (e) {
+      flash(`previewer: ${errMsg(e)}`, true);
     }
   }
   // The preview's ⇄ on task n (in taskLines order) of the open note.
@@ -730,14 +789,20 @@
     }
   }
 
+  function askDelete(n: Note | null) {
+    if (!n) return;
+    deleteTarget = n;
+    deleteOpen = true;
+  }
+
   async function confirmDelete() {
-    if (!current) return;
-    const n = current;
+    const n = deleteTarget;
+    if (!n) return;
     deleteOpen = false;
-    clearTimeout(saveTimer);
+    if (isOpenNote(n)) clearTimeout(saveTimer);
     try {
       await api.Delete(n.kind, n.id);
-      setCurrent(null);
+      if (isOpenNote(n)) setCurrent(null);
       flash(`deleted ${keyOf(n)}`);
       await refreshList();
       loadLinkTargets();
@@ -1166,14 +1231,7 @@
   async function previewNote(r: CmdResult) {
     if (!current) { flash('no note open', true); return; }
     if ((r.args ?? [])[0]?.toLowerCase() === 'window') {
-      await flushSave();
-      try {
-        await api.OpenPreviewer(current.kind, current.id);
-        flash(`opened ${keyOf(current)} in the previewer`);
-      } catch (e) {
-        flash(`previewer: ${errMsg(e)}`, true);
-      }
-      return;
+      return openInPreviewer(current);
     }
     if (mainView === 'note' && viewMode === 'preview') { setView(viewBeforePreview); return; }
     if (viewMode !== 'preview') viewBeforePreview = viewMode;
@@ -1269,7 +1327,7 @@
     },
     reload: reloadConfig,
     help: () => { helpOpen = true; },
-    delete: () => { if (current) deleteOpen = true; },
+    delete: () => askDelete(current),
     frontmatter: openFrontmatter,
     image: (r) => {
       const path = (r.args ?? [])[0]?.trim();
@@ -1751,7 +1809,10 @@
   function onKey(e: KeyboardEvent) {
     const mod = e.ctrlKey || e.metaKey;
     if (e.key === 'Escape') {
-      if (newOpen || deleteOpen || settingsOpen || helpOpen || cmdOpen || fmEditOpen || todoSetupOpen) {
+      if (noteMenu) {
+        noteMenu = null;
+        e.preventDefault();
+      } else if (newOpen || deleteOpen || settingsOpen || helpOpen || cmdOpen || fmEditOpen || todoSetupOpen) {
         newOpen = deleteOpen = settingsOpen = helpOpen = cmdOpen = fmEditOpen = todoSetupOpen = false;
         e.preventDefault();
       } else if (mainView === 'tasks' || mainView === 'graph') {
@@ -1773,7 +1834,7 @@
       return;
     }
     // The TUI's single keys, when not typing in a field.
-    const dialog = newOpen || deleteOpen || settingsOpen || helpOpen || cmdOpen || fmEditOpen || todoSetupOpen;
+    const dialog = !!noteMenu || newOpen || deleteOpen || settingsOpen || helpOpen || cmdOpen || fmEditOpen || todoSetupOpen;
     if (!mod && !e.altKey && !dialog && !isTyping(e.target)) {
       const bare: Record<string, () => void> = {
         '/': () => { searchEl?.focus(); searchEl?.select(); },
@@ -2446,6 +2507,7 @@
               class="item"
               class:active={mainView === 'note' && current && keyOf(current) === keyOf(nt.note)}
               onclick={() => open(nt.note.kind, nt.note.id)}
+              oncontextmenu={(e) => openNoteMenu(e, nt.note)}
             >
               <span class="title">{nt.note.title}{@render ktMark(nt.note)}</span>
               <span class="meta">
@@ -2489,6 +2551,7 @@
               class="item"
               class:active={current && keyOf(current) === keyOf(n)}
               onclick={() => open(n.kind, n.id)}
+              oncontextmenu={(e) => openNoteMenu(e, n)}
             >
               <!-- Same rows as the TUI list: dates line, then tags; a search adds the hit. -->
               <span class="title">{#if n.problem}<span class="warn" title={n.problem}>⚠</span>{/if}{#if n.extra?.pinned === true}<span class="pin" title="pinned">📌</span>{/if}{#each hlChars(n.title, m?.nameHits) as sg}{#if sg.on}<mark>{sg.t}</mark>{:else}{sg.t}{/if}{/each}{@render ktMark(n)}</span>
@@ -2604,12 +2667,12 @@
         />
         <div class="head-row">
           <span class="kind">{current.kind}/{current.id}</span>
-          <button class="pin-toggle" class:on={current.extra?.pinned === true} onclick={togglePin}
+          <button class="pin-toggle" class:on={current.extra?.pinned === true} onclick={() => togglePin()}
             aria-pressed={current.extra?.pinned === true}
             title={current.extra?.pinned === true ? 'Unpin note' : 'Pin note to the top of the list'}>📌</button>
           {#if noteTaskCount && (todoEnabled || current.todoLinks)}
             {@const all = noteLinkedCount === noteTaskCount}
-            <button class="kt-badge" class:linked={all} disabled={all} onclick={linkAllTasks}
+            <button class="kt-badge" class:linked={all} disabled={all} onclick={() => linkAllTasks()}
               title={all ? `All ${noteTaskCount} open or linked task(s) linked to katTasks (todo.txt)` : `${noteLinkedCount} of ${noteTaskCount} task(s) linked to katTasks: click to link the open ones (done tasks are skipped)`}
             >⇄ katTasks {#if all}✓{:else}{noteLinkedCount}/{noteTaskCount}{/if}</button>
           {/if}
@@ -2629,7 +2692,7 @@
           <span class="save {saveState}">
             {saveState === 'saving' ? 'Saving…' : saveState === 'dirty' ? 'Unsaved' : saveState === 'error' ? 'Not saved' : 'Saved'}
           </span>
-          <button class="danger" onclick={() => (deleteOpen = true)} title="Delete note">Delete</button>
+          <button class="danger" onclick={() => askDelete(current)} title="Delete note">Delete</button>
         </div>
         {/if}
         {#if conflict}
@@ -2802,8 +2865,15 @@
     oncreate={createNote} onclose={() => (newOpen = false)} />
 {/if}
 
-{#if deleteOpen && current}
-  <DeleteDialog title={current.title} path={current.path} ondelete={confirmDelete} onclose={() => (deleteOpen = false)} />
+{#if noteMenu}
+  {#key noteMenu}
+    <ContextMenu x={noteMenu.x} y={noteMenu.y} label="Actions for {noteMenu.note.title}" items={noteMenuItems(noteMenu.note)}
+      onclose={() => (noteMenu = null)} />
+  {/key}
+{/if}
+
+{#if deleteOpen && deleteTarget}
+  <DeleteDialog title={deleteTarget.title} path={deleteTarget.path} ondelete={confirmDelete} onclose={() => (deleteOpen = false)} />
 {/if}
 
 {#if fmEditOpen && current}

@@ -211,3 +211,29 @@ func TestServiceSetPinned(t *testing.T) {
 		t.Fatalf("still pinned: %+v", n.Extra)
 	}
 }
+
+func TestServiceUnlinkAllTasks(t *testing.T) {
+	s := newService(t)
+	n := must(s.Create("page", "Jobs", nil))
+	must(s.Save("page", n.ID, nil, "- [ ] mow\n- [ ] dig\n", n.Stamp, false))
+	if _, err := s.UnlinkAllTasks("page", "jobs"); err == nil {
+		t.Error("want an error while todo.txt sync is off")
+	}
+	file := filepath.Join(t.TempDir(), "todo.txt")
+	if err := s.SetOption("todo_txt.file", file); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetOption("todo_txt.enabled", "true"); err != nil {
+		t.Fatal(err)
+	}
+	if n := must(s.PushAllTasks("page", "jobs")); n.TodoLinks != 2 {
+		t.Fatalf("links = %d", n.TodoLinks)
+	}
+	if n := must(s.UnlinkAllTasks("page", "jobs")); n.TodoLinks != 0 || strings.Contains(n.Body, "kt:") {
+		t.Errorf("still linked: %q", n.Body)
+	}
+	got := string(must(os.ReadFile(file)))
+	if !strings.Contains(got, "mow") || !strings.Contains(got, "dig") || strings.Contains(got, "kn:") {
+		t.Errorf("todo.txt = %q", got)
+	}
+}

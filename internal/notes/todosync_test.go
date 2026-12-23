@@ -343,3 +343,95 @@ func TestTodoStampChanges(t *testing.T) {
 		t.Fatal("stamp didn't change when done.txt was written")
 	}
 }
+
+func TestUnlinkAllTasks(t *testing.T) {
+	s, dir := newTodoStore(t)
+	todo, done := filepath.Join(dir, "todo.txt"), filepath.Join(dir, "done.txt")
+	const other = "(B)  odd   spacing note:page/zzz"
+	os.WriteFile(todo, []byte(other+"\n"), 0o644)
+	n, err := s.Create(KindPage, "House", nil,
+		"- [ ] one {due:2026-11-20 pri:high kt:new}\r\n- [ ] two {kt:new}\n- [ ] three {kt:new}\n- [ ] four {kt:ne}\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// In katTasks: a project is added to one, two is checked, three archived.
+	lines := strings.Split(strings.TrimSpace(readFile(t, todo)), "\n")
+	if len(lines) != 4 {
+		t.Fatalf("todo.txt = %q", lines)
+	}
+	archived := "x 2026-11-16 " + lines[3] + "\n"
+	os.WriteFile(done, []byte(archived), 0o644)
+	os.WriteFile(todo, []byte(lines[0]+"\n"+lines[1]+" +home rec:1w\nx 2026-11-16 "+lines[2]+"\n"), 0o644)
+
+	n, count, err := s.UnlinkAllTasks(KindPage, n.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if count != 3 || n.TodoLinks != 0 {
+		t.Errorf("count = %d, TodoLinks = %d", count, n.TodoLinks)
+	}
+	want := "- [ ] one {due:2026-11-20 pri:high}\r\n- [x] two {done:2026-11-16}\n- [x] three {done:2026-11-16}\n- [ ] four {kt:ne}\n"
+	if n.Body != want {
+		t.Errorf("body = %q\nwant   %q", n.Body, want)
+	}
+	if raw := readFile(t, s.Path(KindPage, n.ID)); strings.Contains(raw, TodoLinkKey+":") {
+		t.Errorf("kattasks flag left:\n%s", raw)
+	}
+	got := readFile(t, todo)
+	gl := strings.Split(got, "\n")
+	if gl[0] != other {
+		t.Errorf("unrelated line changed: %q", gl[0])
+	}
+	if strings.Contains(got, "kn:") || strings.Contains(got, "note:page/house") {
+		t.Errorf("links left in todo.txt: %q", got)
+	}
+	if !strings.HasPrefix(gl[1], "(A) ") || !strings.HasSuffix(gl[1], " one due:2026-11-20 +home rec:1w") {
+		t.Errorf("line for one = %q", gl[1])
+	}
+	if readFile(t, done) != archived {
+		t.Errorf("done.txt changed: %q", readFile(t, done))
+	}
+	if st := readFile(t, filepath.Join(dir, "state.json")); ktIDsIn(st) {
+		t.Errorf("state left: %s", st)
+	}
+	if changes, err := s.SyncTodo(false); err != nil || len(changes) != 0 {
+		t.Errorf("sync after unlinking: %+v, %v", changes, err)
+	}
+
+	// Nothing linked: the file isn't rewritten.
+	stamp := s.Stamp(KindPage, n.ID)
+	if _, count, err := s.UnlinkAllTasks(KindPage, n.ID); err != nil || count != 0 || s.Stamp(KindPage, n.ID) != stamp {
+		t.Errorf("second unlink: count %d, err %v", count, err)
+	}
+	s.Todo = nil
+	if _, _, err := s.UnlinkAllTasks(KindPage, n.ID); err == nil {
+		t.Error("want an error with sync off")
+	}
+}
+
+func ktIDsIn(s string) bool { return regexp.MustCompile(`"[0-9a-f]{6}"`).MatchString(s) }
+
+// A task copied to another note keeps that note's link.
+func TestUnlinkCopiedTask(t *testing.T) {
+	s, dir := newTodoStore(t)
+	a, err := s.Create(KindPage, "A", nil, "- [ ] shared {kt:new}\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Create(KindPage, "B", nil, a.Body); err != nil { // now B's line
+		t.Fatal(err)
+	}
+	before := readFile(t, filepath.Join(dir, "todo.txt"))
+	if !strings.Contains(before, "note:page/b") {
+		t.Fatalf("todo.txt = %q", before)
+	}
+	if _, _, err := s.UnlinkAllTasks(KindPage, "a"); err != nil {
+		t.Fatal(err)
+	}
+	if got := readFile(t, filepath.Join(dir, "todo.txt")); got != before {
+		t.Errorf("todo.txt = %q, want %q", got, before)
+	}
+	if changes, err := s.SyncTodo(true); err != nil || len(changes) != 0 {
+		t.Errorf("sync: %+v, %v", changes, err)
+	}
+}
