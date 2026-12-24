@@ -10,6 +10,11 @@ This is a real note, and so are the three it links to. Edit them, try things out
 > [!TIP]
 > Press `?` for every key. Press `:` for the command window, which lists every command and completes as you type.
 
+The box above is a callout. Callouts bring attention to the parts of a note that matter most, such as a tip, a warning or a decision.
+
+> [!IMPORTANT] Add your own
+> In the desktop app's editor, type `/cc` (short for `/callout`) and pick a type. In any other editor, start a quote with a line like `> [!WARNING]`.
+
 ## Take the tour
 
 1. [Demo: Writing](../pages/demo-writing.md): formatting, callouts, highlights, images and templates
