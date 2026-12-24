@@ -724,13 +724,19 @@ func (s *Store) Rename(kind Kind, id, newTitle string) (*Note, []string, error) 
 			if _, err := os.Stat(s.Path(kind, newID)); err == nil {
 				return nil, nil, fmt.Errorf("%w: %s/%s", ErrExists, kind, newID)
 			}
-			old := n.Path
-			n.ID = newID
-			if err := s.Save(n); err != nil {
+			// Move the file, then save over it, so it keeps its permissions
+			// (and stays a symlink if it is one).
+			old, moved := n.Path, s.Path(kind, newID)
+			s.cache.drop(old)
+			if err := os.Rename(old, moved); err != nil {
 				return nil, nil, err
 			}
-			s.cache.drop(old)
-			if err := os.Remove(old); err != nil {
+			n.ID = newID
+			if err := s.Save(n); err != nil {
+				if rerr := os.Rename(moved, old); rerr != nil {
+					err = errors.Join(err, rerr)
+				}
+				s.cache.drop(moved)
 				return nil, nil, err
 			}
 			changed, err := s.rewriteLinks(kind, id, newID, oldTitle, newTitle)
@@ -763,11 +769,18 @@ func (s *Store) ModTime(kind Kind, id string) time.Time {
 }
 
 // write atomically writes n. With exclusive set it fails if the file exists.
+// A file that exists keeps its permissions, and a symlink is written through.
 func (s *Store) write(n *Note, exclusive bool) error {
 	if n.Body != "" && !strings.HasSuffix(n.Body, "\n") {
 		n.Body += "\n"
 	}
-	dir := filepath.Dir(n.Path)
+	dest := n.Path
+	if fi, err := os.Lstat(dest); !exclusive && err == nil && fi.Mode()&os.ModeSymlink != 0 {
+		if dest, err = filepath.EvalSymlinks(n.Path); err != nil {
+			return err
+		}
+	}
+	dir := filepath.Dir(dest)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
@@ -791,6 +804,11 @@ func (s *Store) write(n *Note, exclusive bool) error {
 		tmp.Close()
 		return err
 	}
+	if fi, err := os.Stat(dest); err == nil {
+		// Best effort: some filesystems have no permissions to set, and
+		// that shouldn't stop the note being saved.
+		tmp.Chmod(fi.Mode().Perm()) //nolint:errcheck
+	}
 	if err := tmp.Close(); err != nil {
 		return err
 	}
@@ -798,7 +816,7 @@ func (s *Store) write(n *Note, exclusive bool) error {
 	if exclusive {
 		err = placeNew(tmp.Name(), n.Path)
 	} else {
-		err = os.Rename(tmp.Name(), n.Path)
+		err = os.Rename(tmp.Name(), dest)
 	}
 	if errors.Is(err, os.ErrExist) {
 		return fmt.Errorf("%w: %s/%s", ErrExists, n.Kind, n.ID)
