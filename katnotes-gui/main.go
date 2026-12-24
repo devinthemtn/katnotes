@@ -78,6 +78,8 @@ func main() {
 		Linux: application.LinuxOptions{
 			ProgramName: "katnotes-gui",
 		},
+		// Cmd+Q on macOS; closing the window is handled below.
+		ShouldQuit: svc.guard.mayClose,
 		SingleInstance: &application.SingleInstanceOptions{
 			UniqueID: "com.devinthemtn.katnotes-gui",
 			OnSecondInstanceLaunch: func(data application.SecondInstanceData) {
@@ -113,6 +115,15 @@ func main() {
 				w.ExecJS(`window.dispatchEvent(new CustomEvent("katnotes:toggle-zoom"))`)
 			},
 		},
+	})
+
+	// Closing waits for the page to save the open note (see closeGuard).
+	svc.guard.ask = func() { win.ExecJS(`window.dispatchEvent(new CustomEvent("katnotes:close"))`) }
+	svc.guard.close = win.Close
+	win.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
+		if !svc.guard.mayClose() {
+			e.Cancel()
+		}
 	})
 
 	// Files dropped on the editor: the page imports the images by path.

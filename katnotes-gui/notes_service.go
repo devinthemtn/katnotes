@@ -29,6 +29,8 @@ type NotesService struct {
 	store *notes.Store
 	// startNote is the note given with --open, opened on launch.
 	startNote string
+	// guard lets the page save before the window closes.
+	guard closeGuard
 }
 
 // Info describes where notes and options live.

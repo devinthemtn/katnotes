@@ -17,6 +17,7 @@
   import Backlinks from './components/Backlinks.svelte';
   import NewNoteDialog from './components/NewNoteDialog.svelte';
   import ContextMenu, { type ContextItem } from './components/ContextMenu.svelte';
+  import CloseDialog from './components/CloseDialog.svelte';
   import DeleteDialog from './components/DeleteDialog.svelte';
   import FrontmatterDialog from './components/FrontmatterDialog.svelte';
   import HelpDialog from './components/HelpDialog.svelte';
@@ -740,6 +741,18 @@
       ? 'your unsaved changes would be lost: choose Reload theirs or Keep mine first'
       : 'this note couldn\'t be saved, so it stays open: try again or discard your changes', true);
     return false;
+  }
+
+  // The window wants to close: save first, and ask if that doesn't work.
+  let closeOpen = $state(false);
+  async function onCloseRequest() {
+    if (await settled()) {
+      await api.CloseNow();
+      return;
+    }
+    helpOpen = false;
+    closeOpen = true;
+    await api.KeepOpen();
   }
 
   // Replaces the editor with what's on disk, dropping unsaved edits.
@@ -2582,6 +2595,8 @@
     window.addEventListener('katnotes:toggle-zoom', toggleZoom);
     window.addEventListener('katnotes:files-dropped', onNativeDrop);
     window.addEventListener('katnotes:open-note', onOpenNote);
+    window.addEventListener('katnotes:close', onCloseRequest);
+    api.GuardClose().catch(() => {});
     window.addEventListener('beforeunload', () => { if (dirty) save(); });
     return () => {
       stopExternalWatch();
@@ -2591,6 +2606,7 @@
       window.removeEventListener('katnotes:toggle-zoom', toggleZoom);
       window.removeEventListener('katnotes:files-dropped', onNativeDrop);
       window.removeEventListener('katnotes:open-note', onOpenNote);
+      window.removeEventListener('katnotes:close', onCloseRequest);
     };
   });
 </script>
@@ -3073,6 +3089,10 @@
   {/key}
 {/if}
 
+{#if closeOpen}
+  <CloseDialog title={current?.title ?? ''} {conflict} onquit={() => api.CloseNow()} onclose={() => (closeOpen = false)} />
+{/if}
+
 {#if deleteOpen && deleteTarget}
   <DeleteDialog title={deleteTarget.title} path={deleteTarget.path} ondelete={confirmDelete} onclose={() => (deleteOpen = false)} />
 {/if}
@@ -3083,7 +3103,7 @@
 {/if}
 
 {#if helpOpen}
-  <HelpDialog sections={helpSections} catalog={cmdCatalog} {cmdKeys} {version} onclose={() => (helpOpen = false)} />
+  <HelpDialog sections={helpSections} catalog={cmdCatalog} {cmdKeys} {version} beforeinstall={settled} onclose={() => (helpOpen = false)} />
 {/if}
 
 {#if todoSetupOpen}

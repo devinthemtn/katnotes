@@ -11,12 +11,15 @@
     catalog,
     cmdKeys,
     version,
+    beforeinstall,
     onclose,
   }: {
     sections: { title: string; keys: [string, string][] }[];
     catalog: CmdSpec[];
     cmdKeys: Record<string, string>;
     version: string;
+    // Saves the open note, as updating closes the app; false: it couldn't.
+    beforeinstall: () => Promise<boolean>;
     onclose: () => void;
   } = $props();
 
@@ -40,6 +43,7 @@
     }
   }
   async function install() {
+    if (!(await beforeinstall())) { onclose(); return; }
     updState = 'installing';
     try {
       await api.InstallUpdate();

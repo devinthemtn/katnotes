@@ -19,8 +19,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 // releasesAPI is the GitHub endpoint for the newest published release.
@@ -224,9 +222,7 @@ func (s *NotesService) InstallUpdate() error {
 	}
 	go func() {
 		time.Sleep(300 * time.Millisecond) // let the call return to the page
-		if app := application.Get(); app != nil {
-			app.Quit()
-		}
+		s.quit()
 	}()
 	return nil
 }
