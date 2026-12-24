@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -22,6 +24,26 @@ var errTimeout = errors.New("timed out")
 
 // ErrNotRepo means the folder isn't in a git work tree.
 var ErrNotRepo = errors.New("notes folder is not a git repository: run git init there to use sync")
+
+// ErrUnfinished means git is in the middle of a rebase or merge, or files
+// still have conflicts. Committing then would save conflict markers as notes.
+var ErrUnfinished = errors.New("git has an unfinished rebase or merge here: fix any conflicts, then finish it (git status in the notes folder shows how) before syncing")
+
+// ConflictError means the pull was undone because the same lines changed on
+// both sides. The notes are as they were before it, with the local changes
+// committed.
+type ConflictError struct {
+	Upstream string
+	Files    []string // relative to the repository root
+}
+
+func (e *ConflictError) Error() string {
+	what := "changes here"
+	if len(e.Files) > 0 {
+		what = strings.Join(e.Files, ", ")
+	}
+	return fmt.Sprintf("sync: %s conflicts with %s, so nothing was pulled or pushed. Your changes are committed and your notes are untouched. To combine them, run git pull --rebase in the notes folder and fix the conflicts", what, e.Upstream)
+}
 
 // Repo is a notes folder inside a git work tree.
 type Repo struct {
@@ -127,12 +149,22 @@ func (s Summary) String() string {
 }
 
 // Sync commits every change under Dir (message "katnotes sync <time>"),
-// then, when the branch has an upstream, pulls with rebase and pushes.
+// then, when the branch has an upstream, pulls with rebase and pushes. A pull
+// that stops on a conflict is undone (ConflictError), and nothing is done
+// while an earlier rebase or merge is unfinished (ErrUnfinished).
 func (r *Repo) Sync(now time.Time) (Summary, error) {
 	var s Summary
+	if busy, err := r.inProgress("rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD"); err != nil {
+		return s, err
+	} else if busy {
+		return s, ErrUnfinished
+	}
 	cs, err := r.Status()
 	if err != nil {
 		return s, err
+	}
+	if slices.ContainsFunc(cs, Change.unmerged) {
+		return s, ErrUnfinished
 	}
 	if len(cs) > 0 {
 		if _, err := r.git("add", "-A", "--", "."); err != nil {
@@ -151,7 +183,7 @@ func (r *Repo) Sync(now time.Time) (Summary, error) {
 	s.Upstream = up
 	before, _ := r.git("rev-parse", "-q", "--verify", "HEAD") // "" before the first commit
 	if _, err := r.git("pull", "-q", "--rebase", "--autostash"); err != nil {
-		return s, err
+		return s, r.undoPull(up, err)
 	}
 	after, err := r.git("rev-parse", "HEAD")
 	if err != nil {
@@ -166,6 +198,53 @@ func (r *Repo) Sync(now time.Time) (Summary, error) {
 		s.Pushed = true
 	}
 	return s, nil
+}
+
+// unmerged reports whether the file has a conflict that isn't resolved.
+func (c Change) unmerged() bool {
+	return strings.Contains(c.Code, "U") || c.Code == "AA" || c.Code == "DD"
+}
+
+// inProgress reports whether any of names exists in the git directory; git
+// keeps these files while a rebase, merge and so on is unfinished.
+func (r *Repo) inProgress(names ...string) (bool, error) {
+	for _, name := range names {
+		p, err := r.git("rev-parse", "--git-path", name)
+		if err != nil {
+			return false, err
+		}
+		p = strings.TrimRight(p, "\r\n")
+		if !filepath.IsAbs(p) {
+			p = filepath.Join(r.Dir, p)
+		}
+		if _, err := os.Stat(p); err == nil {
+			return true, nil
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return false, err
+		}
+	}
+	return false, nil
+}
+
+// undoPull puts the notes back after a failed pull. Sync starts with no
+// rebase in progress, so one that is there now is the pull's own.
+func (r *Repo) undoPull(upstream string, pullErr error) error {
+	busy, err := r.inProgress("rebase-merge", "rebase-apply")
+	if err != nil {
+		return errors.Join(pullErr, err)
+	}
+	if !busy {
+		return pullErr // offline, no access…: nothing was changed
+	}
+	out, _ := r.git("diff", "--name-only", "--diff-filter=U", "-z")
+	files := strings.FieldsFunc(out, func(c rune) bool { return c == 0 })
+	if _, err := r.git("rebase", "--abort"); err != nil {
+		return fmt.Errorf("%w; undoing the pull failed too: %w", pullErr, err)
+	}
+	if len(files) == 0 {
+		return pullErr // stopped for another reason, such as a timeout
+	}
+	return &ConflictError{Upstream: upstream, Files: files}
 }
 
 // upstream is the current branch's upstream, e.g. "origin/main", or "" when

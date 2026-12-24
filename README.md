@@ -484,7 +484,7 @@ tags: [meeting]
 
 ### Git sync
 
-If the notes folder is in a git repository, `:sync` (or `katnotes sync`) commits everything in it as `katnotes sync <date time>`. When the branch has an upstream, it then pulls with `--rebase --autostash` and pushes. Only the notes folder is committed, even when it sits inside a bigger repository. Git never prompts for a password, so use an SSH key or a credential helper. Run `git push -u <remote> <branch>` once to set up the upstream.
+If the notes folder is in a git repository, `:sync` (or `katnotes sync`) commits everything in it as `katnotes sync <date time>`. When the branch has an upstream, it then pulls with `--rebase --autostash` and pushes. If the same lines changed on both sides, the pull is undone and the error names the files: your notes stay as they were, with your changes committed, and you combine the two with `git pull --rebase` in the notes folder. Sync won't run while a rebase or merge is unfinished. Only the notes folder is committed, even when it sits inside a bigger repository. Git never prompts for a password, so use an SSH key or a credential helper. Run `git push -u <remote> <branch>` once to set up the upstream.
 
 ## Upgrading to 1.0
 

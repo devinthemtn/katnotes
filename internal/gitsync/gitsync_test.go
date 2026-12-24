@@ -143,3 +143,104 @@ func TestStatusOddNamesAndRenames(t *testing.T) {
 		t.Errorf("sync = %+v, %v", s, err)
 	}
 }
+
+// clones returns two clones of one remote, both with page x.md committed.
+func clones(t *testing.T) (a, b string) {
+	t.Helper()
+	setupEnv(t)
+	base := t.TempDir()
+	remote := filepath.Join(base, "remote.git")
+	a, b = filepath.Join(base, "a"), filepath.Join(base, "b")
+	run(t, base, "init", "-q", "--bare", "-b", "main", remote)
+	run(t, base, "clone", "-q", remote, a)
+	run(t, a, "checkout", "-q", "-b", "main")
+	writePage(t, a, "start\n")
+	run(t, a, "add", ".")
+	run(t, a, "commit", "-q", "-m", "start")
+	run(t, a, "push", "-q", "-u", "origin", "main")
+	run(t, base, "clone", "-q", remote, b)
+	return a, b
+}
+
+func writePage(t *testing.T, dir, body string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, "x.md"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func readPage(t *testing.T, dir string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(dir, "x.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func TestSyncConflictIsUndone(t *testing.T) {
+	a, b := clones(t)
+	now := time.Now()
+	ra, _ := Open(a)
+	rb, err := Open(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writePage(t, a, "from a\n")
+	if _, err := ra.Sync(now); err != nil {
+		t.Fatal(err)
+	}
+	writePage(t, b, "from b\n")
+	// Every try reports it, and none leaves markers or a rebase behind.
+	for range 2 {
+		_, err := rb.Sync(now)
+		var ce *ConflictError
+		if !errors.As(err, &ce) || len(ce.Files) != 1 || ce.Files[0] != "x.md" {
+			t.Fatalf("Sync = %v, want a conflict in x.md", err)
+		}
+		if got := readPage(t, b); got != "from b\n" {
+			t.Fatalf("note after the conflict: %q", got)
+		}
+		if br := strings.TrimSpace(run(t, b, "symbolic-ref", "--short", "HEAD")); br != "main" {
+			t.Fatalf("on %q", br)
+		}
+		if n := strings.TrimSpace(run(t, b, "rev-list", "--count", "HEAD")); n != "2" {
+			t.Fatalf("%s commits, want 2", n)
+		}
+	}
+	if st := run(t, b, "status", "--porcelain"); st != "" {
+		t.Fatalf("status: %q", st)
+	}
+}
+
+func TestSyncRefusesUnfinishedRebase(t *testing.T) {
+	a, b := clones(t)
+	writePage(t, a, "from a\n")
+	run(t, a, "commit", "-q", "-am", "a")
+	run(t, a, "push", "-q")
+	writePage(t, b, "from b\n")
+	run(t, b, "commit", "-q", "-am", "b")
+	if err := exec.Command("git", "-C", b, "pull", "-q", "--rebase").Run(); err == nil {
+		t.Fatal("the pull should conflict")
+	}
+	head := run(t, b, "rev-parse", "HEAD")
+	r, _ := Open(b)
+	check := func() {
+		t.Helper()
+		if _, err := r.Sync(time.Now()); !errors.Is(err, ErrUnfinished) {
+			t.Fatalf("Sync = %v, want ErrUnfinished", err)
+		}
+		if got := run(t, b, "rev-parse", "HEAD"); got != head {
+			t.Fatal("Sync committed during a rebase")
+		}
+	}
+	check()
+	// Resolved but not continued: still the user's rebase to finish.
+	writePage(t, b, "both\n")
+	run(t, b, "add", ".")
+	check()
+	run(t, b, "-c", "core.editor=true", "rebase", "--continue")
+	if s, err := r.Sync(time.Now()); err != nil || !s.Pushed {
+		t.Fatalf("after finishing: %+v, %v", s, err)
+	}
+}
