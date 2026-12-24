@@ -60,6 +60,24 @@ func openInEditor(configured, path string) error {
 	return launch(argv, path, false)
 }
 
+// openConfigDir opens the config folder: in File Explorer on Windows, where
+// there is often no editor set and few of them open folders, and in the
+// user's editor elsewhere.
+func openConfigDir(configured, dir string) error {
+	if cmd := folderCommand(runtime.GOOS, dir); cmd != nil {
+		return start(cmd)
+	}
+	return openInEditor(configured, dir)
+}
+
+// folderCommand shows dir in goos's file manager; nil means use the editor.
+func folderCommand(goos, dir string) *exec.Cmd {
+	if goos == "windows" {
+		return exec.Command("explorer.exe", dir)
+	}
+	return nil
+}
+
 // launch runs argv with path appended. Terminal programs KatNotes knows
 // (vim, hx…) run in a new terminal window unless detached is set; anything
 // else is started detached, as the GUI has no terminal of its own.

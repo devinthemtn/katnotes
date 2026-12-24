@@ -119,3 +119,24 @@ func TestResolveQuoting(t *testing.T) {
 		t.Error("unclosed quote accepted")
 	}
 }
+
+func TestChosen(t *testing.T) {
+	t.Setenv("VISUAL", "")
+	t.Setenv("EDITOR", "")
+	if f, err := Chosen(" "); err != nil || len(f) != 0 {
+		t.Errorf("nothing set: %q, %v", f, err)
+	}
+	if UseTextApp("") != HasTextApp {
+		t.Error("with no editor set, the text app is used where there is one")
+	}
+	t.Setenv("EDITOR", "vim -p")
+	if f, _ := Chosen(""); !reflect.DeepEqual(f, []string{"vim", "-p"}) {
+		t.Errorf("$EDITOR: %q", f)
+	}
+	if f, _ := Chosen("code"); !reflect.DeepEqual(f, []string{"code"}) {
+		t.Errorf("configured: %q", f)
+	}
+	if UseTextApp("") || UseTextApp("code") {
+		t.Error("a chosen editor should win over the text app")
+	}
+}

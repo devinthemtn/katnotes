@@ -460,6 +460,14 @@ func (m *model) editConfigCmd(dir bool) tea.Cmd {
 		m.setErr(fmt.Errorf("config: %w", err))
 		return nil
 	}
+	if !dir && editor.UseTextApp(m.app.Cfg.Editor) {
+		if err := editor.OpenAsText(path); err != nil {
+			m.setErr(err)
+		} else {
+			m.setStatus("opened config.toml · changes apply when KatNotes restarts")
+		}
+		return nil
+	}
 	c, err := editor.Command(m.app.Cfg.Editor, path)
 	if err != nil {
 		m.setErr(err)

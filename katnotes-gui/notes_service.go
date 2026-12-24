@@ -13,6 +13,7 @@ import (
 
 	"github.com/devinthemtn/katnotes/internal/commands"
 	"github.com/devinthemtn/katnotes/internal/config"
+	"github.com/devinthemtn/katnotes/internal/editor"
 	"github.com/devinthemtn/katnotes/internal/luacmd"
 	"github.com/devinthemtn/katnotes/internal/notes"
 	"github.com/devinthemtn/katnotes/internal/recent"
@@ -430,7 +431,8 @@ func (s *NotesService) Theme(systemDark bool) ThemeInfo {
 
 // EditConfig opens config.toml (dir: the config folder) in the editor
 // option, $VISUAL or $EDITOR, and returns the path it opened. Terminal
-// editors run in a new terminal window.
+// editors run in a new terminal window. On Windows the folder opens in File
+// Explorer, and the file in the default app for .txt when no editor is set.
 func (s *NotesService) EditConfig(dir bool) (string, error) {
 	s.mu.Lock()
 	configured := s.cfg.Editor
@@ -438,6 +440,12 @@ func (s *NotesService) EditConfig(dir bool) (string, error) {
 	path, err := config.EditTarget(dir)
 	if err != nil {
 		return "", err
+	}
+	if dir {
+		return path, openConfigDir(configured, path)
+	}
+	if editor.UseTextApp(configured) {
+		return path, editor.OpenAsText(path)
 	}
 	return path, openInEditor(configured, path)
 }

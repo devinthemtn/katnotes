@@ -165,6 +165,13 @@ func TestServiceConfig(t *testing.T) {
 }
 
 func TestLaunchHelpers(t *testing.T) {
+	winDir := `C:\Users\A B\AppData\Roaming\katnotes`
+	if c := folderCommand("windows", winDir); c == nil || !reflect.DeepEqual(c.Args, []string{"explorer.exe", winDir}) {
+		t.Errorf("windows folder: %v", c)
+	}
+	if c := folderCommand("linux", "/c"); c != nil {
+		t.Errorf("linux folder: %v, want the editor", c.Args)
+	}
 	if got := terminalExecArgs("gnome-terminal", []string{"vim", "a"}); !reflect.DeepEqual(got, []string{"--", "vim", "a"}) {
 		t.Errorf("gnome-terminal: %v", got)
 	}

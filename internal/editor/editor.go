@@ -15,6 +15,20 @@ import (
 // Values are split with shell-style quoting (SplitArgs): two single quotes
 // are an empty argument, as emacsclient -a wants.
 func Resolve(configured string) ([]string, error) {
+	if f, err := Chosen(configured); err != nil || len(f) > 0 {
+		return f, err
+	}
+	for _, c := range []string{"nano", "vim", "vi"} {
+		if p, err := exec.LookPath(c); err == nil {
+			return []string{p}, nil
+		}
+	}
+	return nil, errors.New("no editor found: set editor in the config or $EDITOR")
+}
+
+// Chosen is the editor the user picked: configured, $VISUAL or $EDITOR.
+// It is empty when none is set.
+func Chosen(configured string) ([]string, error) {
 	for _, c := range []string{configured, os.Getenv("VISUAL"), os.Getenv("EDITOR")} {
 		f, err := SplitArgs(c)
 		if err != nil {
@@ -24,12 +38,14 @@ func Resolve(configured string) ([]string, error) {
 			return f, nil
 		}
 	}
-	for _, c := range []string{"nano", "vim", "vi"} {
-		if p, err := exec.LookPath(c); err == nil {
-			return []string{p}, nil
-		}
-	}
-	return nil, errors.New("no editor found: set editor in the config or $EDITOR")
+	return nil, nil
+}
+
+// UseTextApp reports whether to open a config file with OpenAsText: on
+// Windows, when the user hasn't picked an editor.
+func UseTextApp(configured string) bool {
+	f, err := Chosen(configured)
+	return HasTextApp && err == nil && len(f) == 0
 }
 
 // Command builds an *exec.Cmd that opens path in the editor, wired to the
