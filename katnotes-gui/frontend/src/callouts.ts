@@ -49,6 +49,10 @@ function defaultTitle(type: string): string {
   return type.charAt(0).toUpperCase() + type.slice(1).replace(/-/g, ' ');
 }
 
+// calloutMarker is how a type is written after "[!": built-in types in
+// capitals, as on GitHub; configured ones as named.
+export const calloutMarker = (type: string) => (type in BUILTIN_CALLOUTS ? type.toUpperCase() : type);
+
 // calloutTypes lists the usable types for the editor's /callout picker:
 // built-ins first, then configured types with a colour, with the icon and
 // title the preview would show.

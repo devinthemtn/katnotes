@@ -1,7 +1,7 @@
 // Slash commands typed in the editor ("/today", "/todo", …). Everything here
 // produces plain text, so notes stay ordinary Markdown.
 import { applyTodo, ensureMetaBlock, today } from './tasks.ts';
-import { BUILTIN_CALLOUTS, calloutTypes } from './callouts.ts';
+import { calloutMarker, calloutTypes } from './callouts.ts';
 
 export type SlashCommand = {
   name: string;
@@ -53,11 +53,9 @@ export function calloutItems(): SlashCommand[] {
 }
 
 // calloutLine makes `rest` (the line without the token) the first body line
-// of a callout of type `type`. Built-in types are written in capitals, as
-// on GitHub; configured ones as named.
+// of a callout of type `type`.
 export function calloutLine(rest: string, type: string): { line: string; col: number } {
-  const marker = type in BUILTIN_CALLOUTS ? type.toUpperCase() : type;
-  const line = `> [!${marker}]\n> ${rest.trim()}`;
+  const line = `> [!${calloutMarker(type)}]\n> ${rest.trim()}`;
   return { line, col: line.length };
 }
 

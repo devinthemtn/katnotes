@@ -344,6 +344,14 @@ The window has a sidebar (Pages, Journal, Tags and Tasks tabs, plus search) and 
 
 Right-click a note in the Pages, Journal or Tasks list to open it in the external editor or previewer, pin or unpin it, link its tasks to katTasks or unlink them, or delete it.
 
+Right-click selected text in the editor to cut, copy or paste, or to format it:
+
+- **Highlight** (`{{ }}`), **Bold**, **Italic**, **Strikethrough** and **Inline code** wrap the selected text, line by line.
+- **Callout** lists every type, your own included, and puts the selected lines in one. **Quote**, **Bullet list**, **Numbered list** and **Code block** work on whole lines too.
+- **Link to note…** opens the `[[` picker for the selected words and keeps them as the link's text.
+
+Choosing a style, quote or list again removes it. With nothing selected, or with Shift held, you get the system's own menu, which has the spelling suggestions. To paste an image, use Ctrl+V.
+
 Only one KatNotes window runs at a time. `katnotes-gui --open page/<id>` opens that note, in the window that's already open if there is one (katTasks-gui's `open_note` uses this).
 
 In the editor, `/` at the start of a line or after a space opens a command menu: `/todo`, `/due`, `/pri`, `/start`, `/kattasks` (make the line a task and jump into its `{…}` block with value suggestions), `/today`, `/tomorrow`, `/yesterday`, `/time`, `/image`, `/callout` (or `/cc`: pick a callout type and the line becomes `> [!TYPE]`), plus your own Lua commands (below).

@@ -1938,6 +1938,12 @@ var helpSections = []helpSec{
 		{"T", "edit the note's tags (comma separated)"},
 		{"L", "link the note to another one (added under ## Links)"},
 	}},
+	{"Writing", []helpEntry{
+		{"> [!note]", "callout: a coloured box, with the lines below it that start with >; types: note, tip, important, warning, caution, and your own from [callouts.<type>] in config.toml; text after the ] is the title"},
+		{"{{text}}", "highlight the text in the preview"},
+		{"[text](…)", "link to a note: ../pages/<id>.md or ../journal/<date>.md (L adds one for you)"},
+		{"- [ ] text", "task; {due:2026-01-31 pri:high} at the end sets its date and priority"},
+	}},
 	{"Tasks tab", []helpEntry{
 		{"v", "switch: notes with tasks / all tasks"},
 		{"enter / e", "edit the note at the (first open) task line"},
@@ -1980,7 +1986,7 @@ func helpBody(w int) string {
 	b.WriteString(helpSectionsText([]helpSec{helpStart}, w) + "\n")
 	if w >= helpTwoColumns {
 		colW := (w - 2) / 2
-		split := 2 // Navigation, Notes | Tasks, Finding, General (about even)
+		split := 3 // Navigation, Notes, Writing | Tasks, Finding, General (about even)
 		left := helpSectionsText(helpSections[:split], colW)
 		right := helpSectionsText(helpSections[split:], colW)
 		b.WriteString(lipgloss.JoinHorizontal(lipgloss.Top,

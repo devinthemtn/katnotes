@@ -429,13 +429,15 @@ button.kt-badge.linked { color: var(--accent); }
   background: var(--panel); border: 1px solid var(--border); border-radius: 8px; outline: none;
   box-shadow: 0 8px 24px rgba(0, 0, 0, .22);
 }
+.context-menu { overflow-y: auto; }
 .context-menu li.separator { border-top: 1px solid var(--border); margin-top: 4px; padding-top: 4px; }
 .context-menu button {
   display: block; width: 100%; text-align: left; border: none; background: none;
   border-radius: 5px; padding: 6px 10px; font-size: 13px;
 }
 .context-menu button.danger { color: var(--danger); }
-.context-menu button:focus { background: var(--accent-soft); outline: none; }
+.context-menu button:focus, .context-menu button.open { background: var(--accent-soft); outline: none; }
+.context-menu .arrow { float: right; margin-left: 16px; opacity: .6; }
 
 /* links between notes */
 .preview a.note-link { color: var(--accent); text-decoration: none; border-bottom: 1px solid var(--accent-soft); }

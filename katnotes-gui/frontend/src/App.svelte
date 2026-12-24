@@ -4,7 +4,8 @@
   import { highlightExtension } from './highlight';
   import { decorateAtTags } from './attags';
   import { matchesTag } from './tagfilter';
-  import { calloutExtension, calloutCSS, setCallouts } from './callouts';
+  import { calloutExtension, calloutCSS, calloutTypes, setCallouts } from './callouts';
+  import { toggleInline, toggleLines, wrapCallout, wrapCode, type Edit, type Inline, type Lines } from './format';
   import DOMPurify from 'dompurify';
   import { checkboxHTML, decorateTasks, taskLinks, taskLines, stripMeta, TASK_LINE, toggleTask, makeTask, continueList, indentList, setTaskLine, setTaskMetaLine, metaChips, setStampDone, dateState, today, ensureMetaBlock } from './tasks';
   import { metaContext, suggest, setTodoLinks, applySuggestion, shouldPairBrace, type MetaContext, type MetaStat, type Suggestion } from './metacomplete';
@@ -95,6 +96,9 @@
   let deleteTarget: Note | null = $state(null);
   // The sidebar's right-click menu.
   let noteMenu = $state<{ x: number; y: number; note: Note } | null>(null);
+  // The editor's right-click menu: what was selected in which text.
+  type EditMenu = { x: number; y: number; key: string; text: string; from: number; to: number };
+  let editMenu = $state<EditMenu | null>(null);
   let settingsOpen = $state(false);
   let helpOpen = $state(false);
   let todoSetupOpen = $state(false);
@@ -172,6 +176,8 @@
   let linkOpen = $state(false);
   let linkSel = $state(0);
   let linkQ = $state({ q: '', start: 0 });
+  // Text the picker was opened on (Link to note…): the link keeps it.
+  let linkLabel: string | null = null;
   let linkPos = $state({ left: 0, top: 0, above: false });
   // Every note (title and id), for the picker and for marking missing links.
   let linkTargets: NoteRef[] = $state([]);
@@ -245,8 +251,6 @@
       ['F2', 'Rename: put the cursor in the title field'],
       [`${modLabel}+S`, 'Save now (notes also autosave as you type)'],
       ['Enter', 'In the title field: rename the note'],
-      ['/', `In the editor: slash commands (${SLASH.map((c) => c.name).join(', ')})`],
-      ['/your-command', 'Lua commands from ~/.config/katnotes/slash/*.lua (:reload after editing)'],
       ['Paste / drop an image', 'In the editor: copies it into assets/ in the notes folder and inserts ![](../assets/…) (or /image to pick a file)'],
       [`${modLabel}+Enter`, 'In the editor: make the line a task, or check/uncheck it'],
       [`${modLabel}+Shift+K`, 'In the editor: delete the line (or every line in the selection)'],
@@ -259,6 +263,23 @@
       ['Ctrl+Space', 'On a task line: open the {…} suggestions (adds the block if needed)'],
       ['Click a box', 'In the preview: check or uncheck a task'],
       ['Tab / Shift+Tab', 'In the editor: on a new list item (cursor at its bullet), nest it under the item above / move it back out; elsewhere Tab indents two spaces'],
+    ]},
+    { title: 'Formatting', keys: [
+      ['Right-click selected text', 'In the editor: cut, copy, paste, highlight, bold, italic, strikethrough, code, callout, quote, lists, or a link to a note. Choosing a style, quote or list again removes it. Shift+right-click: the system menu'],
+      ['Right-click a note', 'In the list: open elsewhere, pin, link to katTasks, delete'],
+      ['> [!note]', 'Callout: a coloured box, with the lines below it that start with >. Types: note, tip, important, warning, caution, and your own from [callouts.<type>] in config.toml. Text after the ] is the title'],
+      ['{{text}}', 'Highlight the text'],
+      ['@word', 'A tag in the text: click it in the preview to search for it'],
+    ]},
+    { title: 'Slash commands (type / in the editor)', keys: [
+      ['/callout or /cc', 'Pick a callout type; this line becomes its text'],
+      ['/todo', 'Make this line a task'],
+      ['/due /pri /start', 'Set the task’s due date, priority or start date'],
+      ['/kattasks', 'Link the task to katTasks (todo.txt)'],
+      ['/today /tomorrow /yesterday', 'Insert the date'],
+      ['/time', 'Insert the time'],
+      ['/image', 'Pick an image file to insert'],
+      ['/your-command', 'Lua commands from slash/*.lua in the config folder (:reload after editing)'],
     ]},
     { title: 'Finding', keys: [
       [`${modLabel}+F / ${modLabel}+K / /`, 'Focus search (/ outside text fields); Tab in the box switches Name (fuzzy title/filename) · Tags · Text'],
@@ -403,6 +424,7 @@
     slashCallout = false;
     metaOpen = false;
     linkOpen = false;
+    linkLabel = null;
   }
 
   function setCurrent(n: Note | null) {
@@ -1809,8 +1831,8 @@
   function onKey(e: KeyboardEvent) {
     const mod = e.ctrlKey || e.metaKey;
     if (e.key === 'Escape') {
-      if (noteMenu) {
-        noteMenu = null;
+      if (noteMenu || editMenu) {
+        noteMenu = editMenu = null;
         e.preventDefault();
       } else if (newOpen || deleteOpen || settingsOpen || helpOpen || cmdOpen || fmEditOpen || todoSetupOpen) {
         newOpen = deleteOpen = settingsOpen = helpOpen = cmdOpen = fmEditOpen = todoSetupOpen = false;
@@ -1834,7 +1856,7 @@
       return;
     }
     // The TUI's single keys, when not typing in a field.
-    const dialog = !!noteMenu || newOpen || deleteOpen || settingsOpen || helpOpen || cmdOpen || fmEditOpen || todoSetupOpen;
+    const dialog = !!noteMenu || !!editMenu || newOpen || deleteOpen || settingsOpen || helpOpen || cmdOpen || fmEditOpen || todoSetupOpen;
     if (!mod && !e.altKey && !dialog && !isTyping(e.target)) {
       const bare: Record<string, () => void> = {
         '/': () => { searchEl?.focus(); searchEl?.select(); },
@@ -1907,7 +1929,7 @@
   }
 
   // Replace text[from,to) in the editor, keeping native undo when possible.
-  function replaceRange(from: number, to: number, text: string, caret: number) {
+  function replaceRange(from: number, to: number, text: string, caret: number, selEnd = caret) {
     if (!bodyEl) return;
     // Inserting '' is a delete to WebKit, which on the document's last line
     // also merges the emptied line into the one above. Take the newline before
@@ -1923,7 +1945,112 @@
       draftBody = draftBody.slice(0, from) + text + draftBody.slice(to);
       onEdit();
     }
-    return tick().then(() => bodyEl?.setSelectionRange(caret, caret));
+    return tick().then(() => bodyEl?.setSelectionRange(caret, selEnd));
+  }
+
+  // The selection when the right button went down: some webviews then select
+  // the word under the pointer, which isn't a selection the user made.
+  let pressedSel: [number, number] | null = null;
+  function onBodyPointerDown(e: PointerEvent) {
+    pressedSel = bodyEl && (e.button === 2 || e.ctrlKey) ? [bodyEl.selectionStart, bodyEl.selectionEnd] : null;
+  }
+
+  // Right-click on selected text. Otherwise, and with Shift, the system menu
+  // shows, which has the spelling suggestions.
+  function openEditMenu(e: MouseEvent) {
+    const pressed = pressedSel;
+    pressedSel = null;
+    if (!bodyEl || !current || e.shiftKey) return;
+    const { selectionStart: from, selectionEnd: to } = bodyEl;
+    if (from === to || (pressed && (pressed[0] !== from || pressed[1] !== to))) return;
+    e.preventDefault();
+    let { clientX: x, clientY: y } = e;
+    if (!x && !y) {
+      // Opened with the keyboard's Menu key.
+      const b = bodyEl.getBoundingClientRect();
+      x = b.left + 16;
+      y = b.top + 16;
+    }
+    closeMenus();
+    editMenu = { x, y, key: keyOf(current), text: bodyEl.value, from, to };
+  }
+
+  // Whether the text m was opened on is still what the editor shows.
+  function editMenuFresh(m: EditMenu): boolean {
+    if (current && bodyEl && keyOf(current) === m.key && bodyEl.value === m.text) return true;
+    flash('not changed: the note changed while the menu was open', true);
+    return false;
+  }
+
+  function editMenuItems(m: EditMenu): ContextItem[] {
+    const apply = (edit: (t: string, from: number, to: number) => Edit | null, why = 'nothing to format there') => () => {
+      if (!editMenuFresh(m)) return;
+      const r = edit(m.text, m.from, m.to);
+      if (!r) return flash(why, true);
+      replaceRange(r.from, r.to, r.insert, r.selStart, r.selEnd);
+    };
+    const inline = (k: Inline, why?: string) => apply((t, a, b) => toggleInline(t, a, b, k), why);
+    const lines = (k: Lines) => apply((t, a, b) => toggleLines(t, a, b, k));
+    const sel = m.text.slice(m.from, m.to);
+    const out: ContextItem[] = [
+      { label: 'Cut', run: async () => { if (await copyText(sel) && editMenuFresh(m)) replaceRange(m.from, m.to, '', m.from); } },
+      { label: 'Copy', run: async () => { if (await copyText(sel)) bodyEl?.focus(); } },
+      { label: 'Paste', run: () => pasteText(m) },
+      { label: 'Highlight', separator: true, run: inline('highlight', 'can’t highlight text with { or } in it') },
+      { label: 'Bold', run: inline('bold') },
+      { label: 'Italic', run: inline('italic') },
+      { label: 'Strikethrough', run: inline('strike') },
+      { label: 'Inline code', run: inline('code') },
+      { label: 'Callout', separator: true, children: calloutTypes().map((c) => ({
+        label: `${c.icon} ${c.title}`, key: c.type, run: apply((t, a, b) => wrapCallout(t, a, b, c.type)),
+      })) },
+      { label: 'Quote', run: lines('quote') },
+      { label: 'Bullet list', run: lines('bullet') },
+      { label: 'Numbered list', run: lines('number') },
+      { label: 'Code block', run: apply(wrapCode) },
+    ];
+    // The [[ picker reads the selected text back as its search.
+    const label = sel.trim();
+    const at = m.from + sel.length - sel.trimStart().length;
+    const before = m.text.slice(m.text.lastIndexOf('\n', at - 1) + 1, at);
+    if (label && linkQuery(`${before}[[${label}`)?.q === label) {
+      out.push({ label: 'Link to note…', separator: true, run: () => linkSelection(m, at, label) });
+    }
+    return out;
+  }
+
+  // Wails doesn't say when the clipboard couldn't be set, and Cut deletes the
+  // text next, so read it back.
+  async function copyText(s: string): Promise<boolean> {
+    const lf = (t: string) => t.replace(/\r\n?/g, '\n');
+    try {
+      await Clipboard.SetText(s).catch(() => {});
+      if (lf((await Clipboard.Text().catch(() => '')) ?? '') !== lf(s)) await navigator.clipboard.writeText(s);
+      return true;
+    } catch (e) {
+      flash(`copy: ${errMsg(e)}`, true);
+      return false;
+    }
+  }
+
+  async function pasteText(m: EditMenu) {
+    let s = '';
+    try {
+      s = (await Clipboard.Text().catch(() => '')) || ((await navigator.clipboard?.readText()) ?? '');
+    } catch (e) {
+      return flash(`paste: ${errMsg(e)}`, true);
+    }
+    s = (s ?? '').replace(/\r\n?/g, '\n');
+    if (!s) return flash(`no text to paste (for an image, use ${modLabel}+V)`, true);
+    if (editMenuFresh(m)) replaceRange(m.from, m.to, s, m.from + s.length);
+  }
+
+  async function linkSelection(m: EditMenu, at: number, label: string) {
+    if (!editMenuFresh(m)) return;
+    const end = at + label.length;
+    await replaceRange(at, end, `[[${label}`, end + 2);
+    updateLink();
+    if (linkOpen) linkLabel = label;
   }
 
   // The line around the caret: start, end, and caret column.
@@ -1995,6 +2122,7 @@
     const lq = l && !slashOpen ? linkQuery(l.text.slice(0, l.col)) : null;
     if (!bodyEl || !lq) {
       linkOpen = false;
+      linkLabel = null;
       return;
     }
     if (!linkOpen || lq.start !== linkQ.start) linkSel = 0;
@@ -2008,13 +2136,27 @@
   function acceptLink(s: LinkSuggestion | undefined) {
     const l = caretLine();
     const q = linkQ;
+    const label = linkLabel;
     linkOpen = false;
+    linkLabel = null;
     if (!s || !l) return;
-    const r = applyLink(l.text, l.col, q.start, linkMarkdown(s.kind, s.id, linkText(s)));
+    const r = applyLink(l.text, l.col, q.start, linkMarkdown(s.kind, s.id, label ?? linkText(s)));
     replaceRange(l.start, l.end, r.line, l.start + r.col);
   }
 
   // Keys while the link picker is open. Returns true when handled.
+  // Escape in the picker: "[[text" stays as typed, unless Link to note…
+  // opened it, which puts the selected text back.
+  function cancelLink() {
+    const l = caretLine();
+    const label = linkLabel;
+    linkOpen = false;
+    linkLabel = null;
+    if (label === null || !l) return;
+    const at = l.start + linkQ.start;
+    replaceRange(at, l.pos, label, at, at + label.length);
+  }
+
   function linkKey(e: KeyboardEvent): boolean {
     if (!linkOpen || !linkItems.length) return false;
     const mod = e.ctrlKey || e.metaKey;
@@ -2022,7 +2164,7 @@
     if (e.key === 'ArrowDown' || (mod && e.key.toLowerCase() === 'n')) linkSel = (linkSel + 1) % n;
     else if (e.key === 'ArrowUp' || (mod && e.key.toLowerCase() === 'p')) linkSel = (linkSel - 1 + n) % n;
     else if (e.key === 'Enter' || e.key === 'Tab') acceptLink(linkItems[linkSel]);
-    else if (e.key === 'Escape') linkOpen = false;
+    else if (e.key === 'Escape') cancelLink();
     else return false;
     e.preventDefault();
     e.stopPropagation();
@@ -2724,6 +2866,8 @@
             oninput={() => { onEdit(); updateSlash(); updateLink(); updateMeta(); }}
             onkeydown={onBodyKey}
             onpaste={onBodyPaste}
+            onpointerdown={onBodyPointerDown}
+            oncontextmenu={openEditMenu}
             ondragover={onBodyDragOver}
             ondrop={onBodyDrop}
             data-file-drop-target
@@ -2869,6 +3013,13 @@
   {#key noteMenu}
     <ContextMenu x={noteMenu.x} y={noteMenu.y} label="Actions for {noteMenu.note.title}" items={noteMenuItems(noteMenu.note)}
       onclose={() => (noteMenu = null)} />
+  {/key}
+{/if}
+
+{#if editMenu}
+  {#key editMenu}
+    <ContextMenu x={editMenu.x} y={editMenu.y} label="Actions for the selected text" items={editMenuItems(editMenu)}
+      onclose={() => (editMenu = null)} />
   {/key}
 {/if}
 
