@@ -142,7 +142,10 @@ Section "uninstall"
     !insertmacro katnotes.path remove
 
     # Only the programs: notes and %APPDATA%\katnotes (config, themes) stay.
-    RMDir /r $INSTDIR
+    # Never RMDir /r here: the user may have picked a folder that holds other
+    # things. List every file the install section adds.
+    Delete "$INSTDIR\${PRODUCT_EXECUTABLE}"
+    Delete "$INSTDIR\katnotes.exe"
 
     Delete "$SMPROGRAMS\${INFO_PRODUCTNAME}.lnk"
     Delete "$DESKTOP\${INFO_PRODUCTNAME}.lnk"
@@ -151,4 +154,7 @@ Section "uninstall"
     !insertmacro wails.unassociateCustomProtocols
 
     !insertmacro wails.deleteUninstaller
+
+    # Without /r this only removes the folder when it is empty.
+    RMDir "$INSTDIR"
 SectionEnd
