@@ -14,6 +14,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 
+	"github.com/devinthemtn/katnotes/internal/commands"
 	"github.com/devinthemtn/katnotes/internal/config"
 )
 
@@ -49,6 +50,12 @@ func main() {
 		log.Fatal(err)
 	}
 	svc.startNote = openArg(os.Args[1:])
+	// On a new install the demo notes are added, and the first one is opened.
+	if key, err := commands.FirstLaunch(svc.store); err != nil {
+		log.Print("demo notes: ", err)
+	} else if svc.startNote == "" {
+		svc.startNote = key
+	}
 
 	// win is set below. Launching katnotes-gui again (as katTasks' open_note
 	// does with --open page/x) hands the note to this window instead.

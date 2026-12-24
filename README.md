@@ -49,6 +49,10 @@ Body text…
 
 Frontmatter keys that KatNotes doesn't know are kept when a note is saved. A file without frontmatter still works: the title comes from its first `# heading` or, failing that, the filename.
 
+### Demo notes
+
+The first time the TUI or GUI starts with no notes, KatNotes adds four linked pages that show its features, and opens the first one, *Welcome to KatNotes*. They are ordinary notes tagged `demo`: edit or delete them as you like. They are added only once (`.welcomed` in the config folder records that), and never when you already have notes. `:welcome` in either app opens them again, adding any that are missing; ones you've edited are left alone.
+
 ## Config
 
 ```toml
@@ -454,6 +458,7 @@ return {
 | `theme [name]` | set this app's colour theme (`auto`, `light`, `dark`, your own, or `shared` to follow the `theme` option; see Themes); with no name, show the current one |
 | `config` | open `config.toml` in your editor (`editor`, then `$VISUAL`, `$EDITOR`; on Windows, with none of those set, your default app for `.txt` files); in the GUI a terminal editor gets a new terminal window and `:reload` applies your changes, the TUI needs a restart |
 | `config dir` | open the config folder (themes, templates, Lua commands) in your editor, the same way; the Windows GUI opens it in File Explorer |
+| `welcome` | open the demo notes, adding any that are missing (see [Demo notes](#demo-notes)) |
 | `sync-tasks`, `terminal`, `reload`, `help` | as in each app; the GUI also has `zoom`, the TUI `quit` |
 
 Tab completes the command and then each argument: note titles, tags in use (tags the note already has are left out), frontmatter fields and values already used in other notes, and journal days. ↑↓ choose a suggestion, and Enter runs the line. If you picked a suggestion with ↑↓, Enter uses it.

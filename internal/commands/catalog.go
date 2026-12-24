@@ -302,6 +302,7 @@ func init() {
 		{Name: "reload", Desc: "Reload notes from disk", UI: true, Apps: []string{AppTUI}},
 		{Name: "reload", Desc: "Reload config.toml and Lua commands", UI: true, Apps: []string{AppGUI}},
 		{Name: "help", Desc: "Show keyboard help", UI: true},
+		{Name: "welcome", Desc: "Open the demo notes, adding any that are missing", run: runWelcome},
 		{Name: "quit", Desc: "Quit KatNotes", UI: true, Apps: []string{AppTUI}},
 	}
 }

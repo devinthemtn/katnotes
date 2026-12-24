@@ -245,6 +245,9 @@
   const isMac = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform);
   const modLabel = isMac ? '⌘' : 'Ctrl';
   const helpSections: { title: string; keys: [string, string][] }[] = [
+    { title: 'Getting started', keys: [
+      [':welcome', `Guided tour: demo notes that show and explain the features (adds any that are missing). Type it in the command palette, ${modLabel}+Shift+P`],
+    ] },
     { title: 'Notes', keys: [
       [`${modLabel}+N`, 'New page (or journal entry on the Journal tab)'],
       [`${modLabel}+J / J`, "Open today's journal entry (J outside text fields)"],

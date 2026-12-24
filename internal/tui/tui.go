@@ -46,6 +46,10 @@ func Run(app *cli.App) error {
 	}
 	// Sync failures go to the status line, not over the screen.
 	app.Store.OnTodoError = nil
+	// On a new install the demo notes are added, and the first one is shown.
+	if key, err := commands.FirstLaunch(app.Store); err == nil && key != "" && app.OpenNote == "" {
+		app.OpenNote = key
+	}
 	m := newModel(app, style)
 	if themeErr != nil {
 		m.setErr(themeErr)
@@ -1903,6 +1907,7 @@ type helpSec struct {
 // helpStart is the help's first section, full width above the rest: the
 // few keys someone new needs.
 var helpStart = helpSec{"Getting started", []helpEntry{
+	{":welcome", "guided tour: demo notes that show and explain the features (adds any that are missing)"},
 	{"n", "new page (a journal entry on the Journal tab)"},
 	{"enter", "edit the selected note in $EDITOR"},
 	{"/", "search; no page by that name? enter creates it"},
