@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import { marked } from 'marked';
+  import { SaveQueue } from './savequeue';
   import { highlightExtension } from './highlight';
   import { decorateAtTags } from './attags';
   import { matchesTag } from './tagfilter';
@@ -456,7 +457,10 @@
     }
   }
 
+  const saves = new SaveQueue();
+
   function onEdit() {
+    saves.edited();
     dirty = true;
     saveState = 'dirty';
     clearTimeout(saveTimer);
@@ -465,7 +469,11 @@
 
   // Resolves to the todo.txt sync error ('' for none) once the note is
   // saved, or undefined when nothing was saved.
-  async function save(force = false): Promise<string | undefined> {
+  function save(force = false): Promise<string | undefined> {
+    return saves.run((upToDate) => saveNow(force, upToDate));
+  }
+
+  async function saveNow(force: boolean, upToDate: () => boolean): Promise<string | undefined> {
     clearTimeout(saveTimer);
     if (!current || (!dirty && !force)) return;
     // The file changed underneath us: only "Keep mine" may overwrite it.
@@ -482,9 +490,10 @@
         // from todo.txt): take that in unless more was typed meanwhile.
         if (draftBody === sent && n.body !== sent && n.body !== sent + '\n') adoptBody(n.body);
         current = { ...n, body: draftBody };
-        dirty = false;
         conflict = false;
-        saveState = 'saved';
+        // Text typed meanwhile isn't on disk yet: onEdit's timer saves it.
+        dirty = !upToDate();
+        saveState = dirty ? 'dirty' : 'saved';
       }
       const todoErr = (await api.TodoError()) ?? '';
       if (todoErr) flash(todoErr, true);
@@ -710,7 +719,11 @@
     return !!t.meta?.kt && t.meta.kt !== 'new';
   }
   async function flushSave() {
-    if (dirty && !conflict) await save();
+    // Again if more was typed during the save; the limit is a backstop.
+    for (let i = 0; i < 5 && (dirty || saving()) && !conflict; i++) {
+      await save();
+      if (saveFailed()) return;
+    }
   }
 
   async function reloadCurrent() {
@@ -1198,6 +1211,7 @@
   let extChecking = false;
   // A function, so TypeScript doesn't narrow saveState across awaits.
   const saving = () => saveState === 'saving';
+  const saveFailed = () => saveState === 'error';
 
   function watchExternal(n: Note, stamp: string) {
     stopExternalWatch();
@@ -1907,7 +1921,12 @@
     }
     switch (e.key.toLowerCase()) {
       case 'p': e.preventDefault(); if (cmdOpen) closePalette(); else openQuickOpen(); break;
-      case 's': e.preventDefault(); save(true); break;
+      case 's':
+        e.preventDefault();
+        // Not forced: a file changed elsewhere brings up the conflict bar.
+        if (conflict) flash('this note changed on disk: choose Reload theirs or Keep mine', true);
+        else save();
+        break;
       case 'n': e.preventDefault(); openNew(); break;
       case 'k':
       case 'f': e.preventDefault(); searchEl?.focus(); searchEl?.select(); break;
