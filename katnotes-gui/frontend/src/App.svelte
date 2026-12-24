@@ -449,9 +449,12 @@
   async function open(kind: string, id: string) {
     mainView = 'note';
     if (current && keyOf(current) === `${kind}/${id}`) return;
-    await flushSave();
+    if (!(await settled())) return;
     try {
-      setCurrent(await api.Get(kind, id));
+      const n = await api.Get(kind, id);
+      // More may have been typed while the note was read.
+      if (dirty && !(await settled())) return;
+      setCurrent(n);
     } catch (e) {
       flash(errMsg(e), true);
     }
@@ -726,6 +729,20 @@
     }
   }
 
+  // Call before anything that replaces the open note: it saves unsaved edits
+  // and reports whether they're safe on disk. When they aren't (a conflict,
+  // or the save failed) the note stays open, showing the bar to sort it out.
+  async function settled(): Promise<boolean> {
+    await flushSave();
+    if (!dirty) return true;
+    mainView = 'note';
+    flash(conflict
+      ? 'your unsaved changes would be lost: choose Reload theirs or Keep mine first'
+      : 'this note couldn\'t be saved, so it stays open: try again or discard your changes', true);
+    return false;
+  }
+
+  // Replaces the editor with what's on disk, dropping unsaved edits.
   async function reloadCurrent() {
     if (!current) return;
     try {
@@ -743,7 +760,7 @@
       draftTitle = current.title;
       return;
     }
-    await flushSave();
+    if (!(await settled())) return;
     try {
       const r = await api.Rename(current.kind, current.id, t);
       if (r?.note) {
@@ -778,7 +795,7 @@
   async function createNote() {
     const kind = tab === 'journal' ? 'journal' : 'page';
     if (kind === 'page' && !newTitle.trim()) return;
-    await flushSave();
+    if (!(await settled())) { newOpen = false; return; }
     try {
       const tags = tagFilter ? [tagFilter] : [];
       const n = kind === 'page' && newTemplate
@@ -808,7 +825,7 @@
   }
 
   async function openToday() {
-    await flushSave();
+    if (!(await settled())) return;
     try {
       const n = await api.Today();
       tab = 'journal';
@@ -1131,6 +1148,8 @@
   }
 
   async function chooseDir() {
+    // Before the folder changes, or the edits would be saved into the new one.
+    if (!(await settled())) { settingsOpen = false; return; }
     try {
       const dir = await api.ChooseNotesDir();
       if (dir) {
@@ -1192,9 +1211,9 @@
     if (current && !dirty) {
       try {
         const fresh = await api.Get(current.kind, current.id);
-        if (fresh && noteChanged(fresh, current)) setCurrent(fresh);
+        if (!dirty && fresh && noteChanged(fresh, current)) setCurrent(fresh);
       } catch {
-        setCurrent(null);
+        if (!dirty) setCurrent(null);
       }
     }
   }
@@ -1494,7 +1513,7 @@
     line = line.trim();
     if (!line) { await closePalette(); return; }
     if (dirty && conflict) { cmdErr = 'this note has a save conflict: reload or save it first'; return; }
-    await flushSave();
+    if (!(await settled())) { await closePalette(); return; }
     const spec = cmdCatalog.find((c) => line.toLowerCase() === c.name || line.toLowerCase().startsWith(c.name + ' '));
     if (spec?.long) { await closePalette(); flash(`${spec.name}…`); }
     let r: CmdResult;
@@ -1551,13 +1570,15 @@
       if (r.edit) { await tick(); bodyEl?.focus(); }
     } else if (r.changed) {
       await refreshList();
-      await reloadCurrent();
+      // Typed during a long command (:sync)? Keep it: saving it finds any conflict.
+      if (!dirty) await reloadCurrent();
     }
     if (r.changed) loadLinkTargets();
     if (r.status) flash(r.status);
   }
 
   async function openChoice(c: CmdChoice) {
+    if (!(await settled())) { await closePalette(); return; }
     try {
       if (!c.exists) await api.EnsureNote(c.kind, c.id, c.title);
       const want: Tab = c.kind === 'journal' ? 'journal' : 'page';
@@ -1619,7 +1640,7 @@
   // ---- frontmatter editor (":frontmatter") ----
   async function openFrontmatter() {
     if (!current) { flash('no note open', true); return; }
-    await flushSave();
+    if (!(await settled())) return;
     try {
       const d = await api.FrontmatterText(current.kind, current.id);
       fmEditText = d.yaml;
@@ -1749,6 +1770,7 @@
   }
 
   async function graphMissing(kind: string, id: string, title: string) {
+    if (!(await settled())) return;
     try {
       await api.EnsureNote(kind, id, title);
       flash(`created ${kind}/${id}`);
@@ -1829,7 +1851,7 @@
   async function openAtLine(kind: string, id: string, line: number) {
     await open(kind, id);
     await tick();
-    if (!bodyEl) return;
+    if (!bodyEl || !current || keyOf(current) !== `${kind}/${id}`) return;
     const lines = draftBody.split('\n');
     let off = 0;
     for (let i = 0; i < Math.min(line, lines.length); i++) off += lines[i].length + 1;
@@ -2195,7 +2217,7 @@
 
   // Open the note a link points at, creating it first if it's missing.
   async function followLink(kind: string, id: string, text: string) {
-    await flushSave();
+    if (!(await settled())) return;
     try {
       if (!linkKeys.has(`${kind}/${id}`)) {
         await api.EnsureNote(kind, id, text);
@@ -2864,6 +2886,12 @@
             This note changed on disk (CLI, TUI or another editor).
             <button onclick={reloadCurrent}>Reload theirs</button>
             <button onclick={() => save(true)}>Keep mine</button>
+          </div>
+        {:else if dirty && saveState === 'error'}
+          <div class="conflict">
+            Your changes to this note aren't saved.
+            <button onclick={() => save()}>Try again</button>
+            <button onclick={reloadCurrent}>Discard my changes</button>
           </div>
         {/if}
       </header>
