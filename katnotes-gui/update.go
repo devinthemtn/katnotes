@@ -51,10 +51,14 @@ type ghRelease struct {
 }
 
 var (
-	updateMu     sync.Mutex
-	cachedRel    *ghRelease
-	cachedRelAt  time.Time
-	updateClient = &http.Client{Timeout: 2 * time.Minute}
+	updateMu    sync.Mutex
+	cachedRel   *ghRelease
+	cachedRelAt time.Time
+	// No overall timeout: a slow download may take as long as it needs, as
+	// long as data keeps coming (see get).
+	updateClient = &http.Client{}
+	checkTimeout = 30 * time.Second
+	stallTimeout = time.Minute
 )
 
 // latestRelease fetches the newest release, reusing a result from the last
@@ -65,6 +69,8 @@ func latestRelease(ctx context.Context, fresh bool) (*ghRelease, error) {
 	if !fresh && cachedRel != nil && time.Since(cachedRelAt) < 10*time.Minute {
 		return cachedRel, nil
 	}
+	ctx, cancel := context.WithTimeout(ctx, checkTimeout)
+	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, releasesAPI, nil)
 	if err != nil {
 		return nil, err
@@ -242,8 +248,50 @@ func fetchChecksum(url, name string) (string, error) {
 	return "", fmt.Errorf("SHA256SUMS has no line for %s", name)
 }
 
+var errStalled = errors.New("the connection stalled")
+
+// stallBody is a response body that gives up when no data arrives for
+// stallTimeout.
+type stallBody struct {
+	io.ReadCloser
+	ctx    context.Context
+	cancel context.CancelCauseFunc
+	timer  *time.Timer
+}
+
+func (b *stallBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if n > 0 {
+		b.timer.Reset(stallTimeout)
+	}
+	if err != nil && !errors.Is(err, io.EOF) && context.Cause(b.ctx) == errStalled {
+		err = errStalled
+	}
+	return n, err
+}
+
+func (b *stallBody) Close() error {
+	b.timer.Stop()
+	b.cancel(nil)
+	return b.ReadCloser.Close()
+}
+
+// get requests url. The caller closes the body.
 func get(url string) (*http.Response, error) {
-	req, err := http.NewRequest(http.MethodGet, url, nil)
+	ctx, cancel := context.WithCancelCause(context.Background())
+	timer := time.AfterFunc(stallTimeout, func() { cancel(errStalled) })
+	resp, err := getContext(ctx, url)
+	if err != nil {
+		timer.Stop()
+		cancel(nil)
+		return nil, err
+	}
+	resp.Body = &stallBody{resp.Body, ctx, cancel, timer}
+	return resp, nil
+}
+
+func getContext(ctx context.Context, url string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
 	}
