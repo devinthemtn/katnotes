@@ -127,6 +127,10 @@ type Env struct {
 	ViewPath     string // sort orders and saved searches (internal/viewstate)
 	ThemesDir    string // colour themes (internal/theme)
 
+	// Exclusive runs the part of a sync that rewrites notes while the app
+	// keeps its own writes out. nil runs it as is.
+	Exclusive func(step func())
+
 	// Search is the app's current search, for "search save".
 	Search CurrentSearch
 }
@@ -283,7 +287,7 @@ func init() {
 		{Name: "import-task", Desc: "Bring an unlinked todo.txt (katTasks) task into this note (or today's journal) as a linked task", Args: []Arg{{Name: "task", Kind: ArgText, Rest: true, complete: unlinkedTodos}}, run: runImportTask},
 		{Name: "push-task", Desc: "Link the task on a line of this note to todo.txt (katTasks), or write its line again", NeedsNote: true, Args: []Arg{{Name: "line", Kind: ArgText}}, run: runPushTask},
 		{Name: "push-tasks", Desc: "Link every open task in this note to todo.txt (katTasks)", NeedsNote: true, run: runPushTasks},
-		{Name: "sync", Desc: "Git: commit all notes, then pull and push", Long: true, run: runSync},
+		{Name: "sync", Desc: "Git: commit all notes, then pull and push (katnotes-mobile syncs with the same repository)", Long: true, run: runSync},
 		{Name: "git status", Desc: "Git: notes changed since the last commit", run: runGitStatus},
 		{Name: "terminal", Desc: "Open a terminal in the note's folder", UI: true},
 		{Name: "open-with", Desc: "Open the note once in another program, e.g. open-with code (end with & to detach)", NeedsNote: true, UI: true, Args: []Arg{

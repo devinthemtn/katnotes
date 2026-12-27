@@ -244,3 +244,82 @@ func TestSyncRefusesUnfinishedRebase(t *testing.T) {
 		t.Fatalf("after finishing: %+v, %v", s, err)
 	}
 }
+
+func TestSyncOfflineStillCommits(t *testing.T) {
+	_, b := clones(t)
+	run(t, b, "remote", "set-url", "origin", filepath.Join(t.TempDir(), "gone.git"))
+	writePage(t, b, "offline edit\n")
+	r, _ := Open(b)
+	s, err := r.Sync(time.Now())
+	if err == nil || s.Committed != 1 || s.Pushed {
+		t.Fatalf("offline sync = %+v, %v", s, err)
+	}
+	if st := run(t, b, "status", "--porcelain"); st != "" {
+		t.Fatalf("status: %q", st)
+	}
+}
+
+func TestSyncLock(t *testing.T) {
+	_, b := clones(t)
+	r, _ := Open(b)
+	unlock, err := r.lock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Sync(time.Now()); !errors.Is(err, ErrBusy) {
+		t.Fatalf("Sync while locked = %v", err)
+	}
+	unlock()
+	// The file stays; only the lock on it counts.
+	if _, err := r.Sync(time.Now()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Files outside the notes folder are stashed for the rebase. When they no
+// longer fit, git itself reports success.
+func TestSyncReportsAutostashConflict(t *testing.T) {
+	a, b := clones(t)
+	for _, d := range []string{a, b} {
+		os.MkdirAll(filepath.Join(d, "notes"), 0o755)
+		os.WriteFile(filepath.Join(d, "notes", "n.md"), []byte("n\n"), 0o644)
+	}
+	writePage(t, a, "from a\n")
+	run(t, a, "commit", "-q", "-am", "a")
+	run(t, a, "push", "-q")
+	writePage(t, b, "uncommitted\n")
+	r, _ := Open(filepath.Join(b, "notes"))
+	s, err := r.Sync(time.Now())
+	if !errors.Is(err, ErrUnfinished) || s.Pushed {
+		t.Fatalf("Sync = %+v, %v", s, err)
+	}
+	if r.Settled() {
+		t.Error("not settled while x.md has conflicts")
+	}
+	if !strings.Contains(run(t, b, "stash", "list"), "autostash") {
+		t.Error("the uncommitted version is not in the stash")
+	}
+}
+
+// The phone commits through GitHub's API; to git that is another clone.
+func TestSyncWithPhone(t *testing.T) {
+	phone, pc := clones(t)
+	os.WriteFile(filepath.Join(phone, "phone.md"), []byte("p\n"), 0o644)
+	run(t, phone, "add", ".")
+	run(t, phone, "commit", "-q", "-m", "katnotes-mobile sync 2026-12-26 10:00")
+	run(t, phone, "push", "-q")
+	writePage(t, pc, "from pc\n")
+	r, _ := Open(pc)
+	stepped := 0
+	s, err := r.SyncWith(time.Now(), func(step func()) { stepped++; step() })
+	if err != nil || !s.Pulled || !s.Pushed || stepped != 1 {
+		t.Fatalf("Sync = %+v, %v (%d steps)", s, err, stepped)
+	}
+	run(t, phone, "pull", "-q", "--ff-only")
+	if a, b := run(t, phone, "rev-parse", "HEAD"), run(t, pc, "rev-parse", "HEAD"); a != b {
+		t.Errorf("phone at %s, pc at %s", a, b)
+	}
+	if got := readPage(t, phone); got != "from pc\n" {
+		t.Errorf("phone has %q", got)
+	}
+}

@@ -80,6 +80,7 @@ func main() {
 		},
 		// Cmd+Q on macOS; closing the window is handled below.
 		ShouldQuit: svc.guard.mayClose,
+		OnShutdown: svc.auto.Close,
 		SingleInstance: &application.SingleInstanceOptions{
 			UniqueID: "com.devinthemtn.katnotes-gui",
 			OnSecondInstanceLaunch: func(data application.SecondInstanceData) {

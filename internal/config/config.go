@@ -59,6 +59,9 @@ type Config struct {
 	// the wheel. Off leaves the terminal's own text selection alone. TUI
 	// only: the GUI always has the mouse.
 	TUIMouse bool `toml:"tui_mouse" json:"tui_mouse"`
+	// AutoSync syncs the notes folder with git while the TUI or GUI is open
+	// (see internal/autosync), e.g. to get edits from katnotes-mobile.
+	AutoSync bool `toml:"auto_sync" json:"auto_sync"`
 	// Theme is the colour theme for both apps: a file name (without .toml)
 	// in the themes folder, or "auto" for the light / dark theme following
 	// the system (GUI) or the terminal background (TUI).
@@ -340,7 +343,7 @@ func ExpandHome(p string) string {
 }
 
 // Keys lists the option names accepted by Set.
-var Keys = []string{"notes_dir", "editor", "previewer", "previewer_mode", "default_kind", "journal_template", "date_format", "open_with", "tui_open_with", "start_page", "frontmatter_collapsed", "task_done_date", "tui_mouse", "theme", "tui_theme", "gui_theme", "font.body", "font.mono", "font.size", "todo_txt.enabled", "todo_txt.file", "todo_txt.done_file"}
+var Keys = []string{"notes_dir", "editor", "previewer", "previewer_mode", "default_kind", "journal_template", "date_format", "open_with", "tui_open_with", "start_page", "frontmatter_collapsed", "task_done_date", "tui_mouse", "auto_sync", "theme", "tui_theme", "gui_theme", "font.body", "font.mono", "font.size", "todo_txt.enabled", "todo_txt.file", "todo_txt.done_file"}
 
 // Set updates one option in the config file. It edits the file's own values,
 // not the env-overridden view returned by Load.
@@ -400,6 +403,12 @@ func Set(key, value string) error {
 			return fmt.Errorf("tui_mouse must be true or false, got %q", value)
 		}
 		cfg.TUIMouse = b
+	case "auto_sync":
+		b, err := strconv.ParseBool(strings.TrimSpace(value))
+		if err != nil {
+			return fmt.Errorf("auto_sync must be true or false, got %q", value)
+		}
+		cfg.AutoSync = b
 	case "task_done_date":
 		b, err := strconv.ParseBool(strings.TrimSpace(value))
 		if err != nil {

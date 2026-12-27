@@ -118,7 +118,7 @@ func newCmdInput() textinput.Model {
 }
 
 func (m *model) cmdEnv() *commands.Env {
-	return &commands.Env{Store: m.app.Store, Note: m.selected(), App: commands.AppTUI, History: m.cmdHist,
+	return &commands.Env{Store: m.app.Store, Note: m.selected(), App: commands.AppTUI, History: m.cmdHist, Exclusive: m.auto.Guard,
 		Search: commands.CurrentSearch{Mode: string(m.searchMode), Text: m.query}}
 }
 
@@ -449,7 +449,7 @@ func (m *model) shellCmd() tea.Cmd {
 	}
 	c := exec.Command(sh)
 	c.Dir = dir
-	return tea.ExecProcess(c, func(err error) tea.Msg { return shellDoneMsg{err} })
+	return m.execProcess(c, func(err error) tea.Msg { return shellDoneMsg{err} })
 }
 
 // editConfigCmd opens config.toml (dir: the config folder) in the editor.
@@ -473,7 +473,7 @@ func (m *model) editConfigCmd(dir bool) tea.Cmd {
 		m.setErr(err)
 		return nil
 	}
-	return tea.ExecProcess(c, func(err error) tea.Msg { return configEditedMsg{dir: dir, err: err} })
+	return m.execProcess(c, func(err error) tea.Msg { return configEditedMsg{dir: dir, err: err} })
 }
 
 // configEditedMsg reports that the editor opened by ":config" or

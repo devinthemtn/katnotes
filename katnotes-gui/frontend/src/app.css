@@ -298,6 +298,7 @@ input:focus, textarea:focus, select:focus { border-color: var(--accent); }
 .help-body dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; }
 .help-body dt { white-space: nowrap; }
 .help-body dd { margin: 0; color: var(--text); }
+.help-text { margin: 0; line-height: 1.5; }
 kbd {
   font-family: var(--mono);
   font-size: 12px;

@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -73,6 +74,7 @@ func (r *Repo) git(args ...string) (string, error) {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", r.Dir, "-c", "core.quotepath=off"}, args...)...)
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "SSH_ASKPASS=", "GIT_SSH_COMMAND=ssh -o BatchMode=yes")
+	hideWindow(cmd)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := cmd.Run()
@@ -152,46 +154,41 @@ func (s Summary) String() string {
 // then, when the branch has an upstream, pulls with rebase and pushes. A pull
 // that stops on a conflict is undone (ConflictError), and nothing is done
 // while an earlier rebase or merge is unfinished (ErrUnfinished).
-func (r *Repo) Sync(now time.Time) (Summary, error) {
+func (r *Repo) Sync(now time.Time) (Summary, error) { return r.SyncWith(now, nil) }
+
+// SyncWith is Sync for apps that write notes meanwhile. exclusive runs the
+// step that commits and rewrites files, so the app can hold its own lock for
+// just that; the slow network steps before and after it run outside. If it
+// returns without running the step, the sync stops with ErrHeld. nil runs the
+// step as is.
+func (r *Repo) SyncWith(now time.Time, exclusive func(step func())) (Summary, error) {
 	var s Summary
-	if busy, err := r.inProgress("rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD"); err != nil {
-		return s, err
-	} else if busy {
-		return s, ErrUnfinished
-	}
-	cs, err := r.Status()
+	unlock, err := r.lock()
 	if err != nil {
 		return s, err
 	}
-	if slices.ContainsFunc(cs, Change.unmerged) {
-		return s, ErrUnfinished
+	defer unlock()
+	if err := r.unfinished(); err != nil {
+		return s, err
 	}
-	if len(cs) > 0 {
-		if _, err := r.git("add", "-A", "--", "."); err != nil {
-			return s, err
-		}
-		msg := "katnotes sync " + now.Format("2006-01-02 15:04")
-		if _, err := r.git("commit", "-q", "-m", msg, "--", "."); err != nil {
-			return s, err
-		}
-		s.Committed = len(cs)
+	// A failed fetch (offline, no access…) still leaves the changes committed.
+	up, fetchErr := r.upstream()
+	if fetchErr == nil && up != "" {
+		_, fetchErr = r.git("fetch", "-q")
 	}
-	up, err := r.upstream()
-	if err != nil || up == "" {
+	if exclusive == nil {
+		exclusive = func(step func()) { step() }
+	}
+	err = ErrHeld
+	exclusive(func() { err = r.commitAndRebase(&s, now, up, fetchErr == nil) })
+	if errors.Is(err, ErrHeld) {
+		return s, err
+	}
+	if err = errors.Join(err, fetchErr); err != nil || up == "" {
 		return s, err // no upstream: a local-only repo is fine
 	}
-	s.Upstream = up
-	before, _ := r.git("rev-parse", "-q", "--verify", "HEAD") // "" before the first commit
-	if _, err := r.git("pull", "-q", "--rebase", "--autostash"); err != nil {
-		return s, r.undoPull(up, err)
-	}
-	after, err := r.git("rev-parse", "HEAD")
-	if err != nil {
-		return s, err
-	}
-	s.Pulled = before != after
-	ahead, err := r.git("rev-list", "--count", "@{u}..HEAD")
-	if err == nil && strings.TrimSpace(ahead) != "0" {
+	ahead, err := r.count("@{u}..HEAD")
+	if err == nil && ahead > 0 {
 		if _, err := r.git("push", "-q"); err != nil {
 			return s, err
 		}
@@ -200,22 +197,143 @@ func (r *Repo) Sync(now time.Time) (Summary, error) {
 	return s, nil
 }
 
+// commitAndRebase is the local part of a sync: it commits the changes and,
+// with rebase set, puts them on top of what was fetched from up.
+func (r *Repo) commitAndRebase(s *Summary, now time.Time, up string, rebase bool) error {
+	if err := r.unfinished(); err != nil {
+		return err
+	}
+	cs, err := r.Status()
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(cs, Change.unmerged) {
+		return ErrUnfinished
+	}
+	if len(cs) > 0 {
+		if _, err := r.git("add", "-A", "--", "."); err != nil {
+			return err
+		}
+		msg := "katnotes sync " + now.Format("2006-01-02 15:04")
+		if _, err := r.git("commit", "-q", "-m", msg, "--", "."); err != nil {
+			return err
+		}
+		s.Committed = len(cs)
+	}
+	s.Upstream = up
+	if up == "" || !rebase {
+		return nil
+	}
+	if _, err := r.git("rev-parse", "-q", "--verify", "HEAD"); err != nil {
+		// No commits here yet: take the upstream's.
+		if _, err := r.git("merge", "-q", "--ff-only", "@{u}"); err != nil {
+			return err
+		}
+		s.Pulled = true
+		return nil
+	}
+	behind, err := r.count("HEAD..@{u}")
+	if err != nil || behind == 0 {
+		return err
+	}
+	// As git pull --rebase does it, without fetching again.
+	if _, err := r.git("rebase", "-q", "--autostash", "--fork-point", up); err != nil {
+		return r.undoPull(up, err)
+	}
+	s.Pulled = true
+	// git succeeds even when the stashed changes don't fit any more.
+	if files := r.conflicts(); len(files) > 0 {
+		return fmt.Errorf("%w (in %s; git stash also has your version)", ErrUnfinished, strings.Join(files, ", "))
+	}
+	return nil
+}
+
+// count counts the commits in a range.
+func (r *Repo) count(revs string) (int, error) {
+	out, err := r.git("rev-list", "--count", revs)
+	if err != nil {
+		return 0, err
+	}
+	return strconv.Atoi(strings.TrimSpace(out))
+}
+
+// Settled reports whether nothing is left to combine: no unfinished rebase
+// or merge, and everything fetched from the upstream is in the branch.
+func (r *Repo) Settled() bool {
+	if r.unfinished() != nil || len(r.conflicts()) > 0 {
+		return false
+	}
+	up, err := r.upstream()
+	if err != nil || up == "" {
+		return err == nil
+	}
+	behind, err := r.count("HEAD..@{u}")
+	return err == nil && behind == 0
+}
+
+// GitDir is the full path of the repository's git directory.
+func (r *Repo) GitDir() (string, error) {
+	out, err := r.git("rev-parse", "--absolute-git-dir")
+	return strings.TrimRight(out, "\r\n"), err
+}
+
+// ErrHeld means the app kept the sync from touching the notes.
+var ErrHeld = errors.New("a note is being edited in another program: sync again once it's closed")
+
+// ErrBusy means another KatNotes app is syncing the same folder.
+var ErrBusy = errors.New("another KatNotes sync is running: try again in a moment")
+
+// lock keeps the apps from syncing the same repository at once, by locking a
+// file in the git directory. The system drops the lock if the app dies.
+func (r *Repo) lock() (unlock func(), err error) {
+	p, err := r.gitPath("katnotes-sync.lock")
+	if err != nil {
+		return nil, err
+	}
+	return lockFile(p)
+}
+
 // unmerged reports whether the file has a conflict that isn't resolved.
 func (c Change) unmerged() bool {
 	return strings.Contains(c.Code, "U") || c.Code == "AA" || c.Code == "DD"
+}
+
+// unfinished returns ErrUnfinished while git is in the middle of something.
+func (r *Repo) unfinished() error {
+	busy, err := r.inProgress("rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD")
+	if err == nil && busy {
+		return ErrUnfinished
+	}
+	return err
+}
+
+// gitPath is the path of a file in the git directory.
+func (r *Repo) gitPath(name string) (string, error) {
+	p, err := r.git("rev-parse", "--git-path", name)
+	if err != nil {
+		return "", err
+	}
+	p = strings.TrimRight(p, "\r\n")
+	if !filepath.IsAbs(p) {
+		p = filepath.Join(r.Dir, p)
+	}
+	return p, nil
+}
+
+// conflicts lists the files with unresolved conflicts, relative to the
+// repository root.
+func (r *Repo) conflicts() []string {
+	out, _ := r.git("diff", "--name-only", "--diff-filter=U", "-z")
+	return strings.FieldsFunc(out, func(c rune) bool { return c == 0 })
 }
 
 // inProgress reports whether any of names exists in the git directory; git
 // keeps these files while a rebase, merge and so on is unfinished.
 func (r *Repo) inProgress(names ...string) (bool, error) {
 	for _, name := range names {
-		p, err := r.git("rev-parse", "--git-path", name)
+		p, err := r.gitPath(name)
 		if err != nil {
 			return false, err
-		}
-		p = strings.TrimRight(p, "\r\n")
-		if !filepath.IsAbs(p) {
-			p = filepath.Join(r.Dir, p)
 		}
 		if _, err := os.Stat(p); err == nil {
 			return true, nil
@@ -236,8 +354,7 @@ func (r *Repo) undoPull(upstream string, pullErr error) error {
 	if !busy {
 		return pullErr // offline, no access…: nothing was changed
 	}
-	out, _ := r.git("diff", "--name-only", "--diff-filter=U", "-z")
-	files := strings.FieldsFunc(out, func(c rune) bool { return c == 0 })
+	files := r.conflicts()
 	if _, err := r.git("rebase", "--abort"); err != nil {
 		return fmt.Errorf("%w; undoing the pull failed too: %w", pullErr, err)
 	}

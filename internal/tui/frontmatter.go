@@ -70,7 +70,7 @@ func (m *model) frontmatterCmd() tea.Cmd {
 		return nil
 	}
 	msg := fmEditedMsg{n: n, path: f.Name(), before: fi.ModTime()}
-	return tea.ExecProcess(c, func(err error) tea.Msg { msg.err = err; return msg })
+	return m.execProcess(c, func(err error) tea.Msg { msg.err = err; return msg })
 }
 
 // frontmatterTemplate is the text the editor opens: a comment header and the

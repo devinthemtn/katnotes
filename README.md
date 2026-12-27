@@ -1,12 +1,14 @@
 # KatNotes
 
 
-Personal notes in plain Markdown with YAML frontmatter. KatNotes has one Go core and three ways to use it:
+Personal notes in plain Markdown with YAML frontmatter. KatNotes has one Go core and these ways to use it:
 
 - **`katnotes`** is a CLI and, run with no arguments, a TUI (Bubble Tea). It is a pure Go build with no CGO.
 - **`katnotes-gui`** is a desktop app built with Wails v3 and Svelte.
 
-Every frontend goes through the same `internal/notes` package, so they all read and write the same files.
+Both go through the same `internal/notes` package, so they read and write the same files.
+
+**[katnotes-mobile](https://github.com/devinthemtn/katnotes-mobile)** is a separate Android app that reads and writes the same notes and syncs them with your computer: see [KatNotes on your phone](#katnotes-on-your-phone).
 
 ## Installing on Windows
 
@@ -65,6 +67,7 @@ journal_template = "# {{.Date}}\n\n"   # fields: .Date .ID .Weekday .Time; or "@
 date_format = "yyyy-mm-dd"  # journal titles, and dates typed for new entries: dd/mm/yyyy, mm/dd/yyyy, dddd d mmmm yyyy… (or a Go layout)
 task_done_date = true       # checking a task adds {done:YYYY-MM-DD}
 tui_mouse = true            # TUI only (the GUI always has the mouse): click tabs/rows, double-click opens, wheel scrolls; hold shift to select text. false turns it off
+auto_sync = false           # sync with git by itself while the TUI or GUI is open (see Git sync); restart the TUI after changing it
 
 start_page = "none"         # none, last, today, page/<id> or journal/<id> (last: the latest note opened in either app)
 frontmatter_collapsed = false  # GUI table / TUI preview start folded (TUI: F toggles)
@@ -486,6 +489,38 @@ tags: [meeting]
 
 If the notes folder is in a git repository, `:sync` (or `katnotes sync`) commits everything in it as `katnotes sync <date time>`. When the branch has an upstream, it then pulls with `--rebase --autostash` and pushes. If the same lines changed on both sides, the pull is undone and the error names the files: your notes stay as they were, with your changes committed, and you combine the two with `git pull --rebase` in the notes folder. Sync won't run while a rebase or merge is unfinished. Only the notes folder is committed, even when it sits inside a bigger repository. Git never prompts for a password, so use an SSH key or a credential helper. Run `git push -u <remote> <branch>` once to set up the upstream.
 
+**Automatic sync** is off by default. Turn it on with `katnotes config set auto_sync true`, or with *Sync automatically* in the GUI's Settings. While the TUI or GUI is open, it then syncs at start, about 30 seconds after your last edit, and at least every 5 minutes.
+
+- Closing the app doesn't sync. Edits from the last moments go out the next time it runs, or with `katnotes sync`.
+- When offline, it says so once and keeps trying.
+- After a conflict it pauses, naming the files. It carries on by itself once you have combined the changes with `git pull --rebase`.
+
+### KatNotes on your phone
+
+[katnotes-mobile](https://github.com/devinthemtn/katnotes-mobile) is an Android app for the same pages, journal and images. It keeps a full copy on the phone, so it works offline, and syncs through GitHub or a cloud drive. There is no ready-made download yet: its [README](https://github.com/devinthemtn/katnotes-mobile#run-it) explains how to run it or build an APK.
+
+**With GitHub:**
+
+1. Keep the notes folder in a GitHub repository, best a private one. The phone expects `pages/`, `journal/` and `assets/` at the top of the repository. For a new one, in the notes folder:
+
+   ```sh
+   git init -b main
+   git add . && git commit -m "My notes"
+   git remote add origin git@github.com:<you>/<notes-repo>.git
+   git push -u origin main
+   ```
+
+2. On GitHub, create a [fine-grained token](https://github.com/settings/personal-access-tokens/new) for only that repository, with *Contents: Read and write*.
+3. In the phone app, open ⚙ and enter the repository (`owner/name`), the branch and the token.
+4. On the computer, use `:sync` or turn on automatic sync.
+
+**With OneDrive or Google Drive:** move the notes folder into the folder the drive's app syncs, and point `notes_dir` at it. The drive's app does the syncing, and `:sync` just says so. Don't keep a `.git` folder in there, as the drive app can damage it: `:sync` warns about one, and automatic sync stays off. Signing in from the phone app isn't ready to use out of the box yet; its README has the current state.
+
+**When both sides changed the same note** between two syncs:
+
+- If the phone syncs last, it keeps both versions. The phone's becomes a page named `<note>-conflict-<time>`, which also shows up here.
+- If the computer syncs last, sync stops as described under [Git sync](#git-sync). This happens even when you edited different paragraphs, because each save also changes the note's `updated:` date.
+
 ## Upgrading to 1.0
 
 Two `:` commands were renamed to sit with their siblings:
@@ -546,6 +581,9 @@ Set `WIN_INSTALL_DIR` to install somewhere else.
 cmd/katnotes/       CLI entry point (no args → TUI)
 internal/notes/     core: Store, frontmatter, search, tags
 internal/config/    config.toml load/save
+internal/gitsync/   git commit, pull and push of the notes folder
+internal/autosync/  when to sync by itself; drive folders
+internal/cloudfolder/ recognizes OneDrive and Google Drive folders
 internal/editor/    $EDITOR resolution (and open-at-line)
 internal/luacmd/    user Lua slash commands
 internal/cli/       cobra commands

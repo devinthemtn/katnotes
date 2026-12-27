@@ -222,6 +222,7 @@ func TestSetEveryKey(t *testing.T) {
 		"frontmatter_collapsed": {"true", func(c Config) bool { return c.FrontmatterCollapsed }},
 		"task_done_date":        {"false", func(c Config) bool { return !c.TaskDoneDate }},
 		"tui_mouse":             {"false", func(c Config) bool { return !c.TUIMouse }},
+		"auto_sync":             {"true", func(c Config) bool { return c.AutoSync }},
 		"theme":                 {"ocean.toml", func(c Config) bool { return c.Theme == "ocean" }},
 		"tui_theme":             {"dark", func(c Config) bool { return c.ThemeFor("tui") == "dark" }},
 		"gui_theme":             {"light", func(c Config) bool { return c.ThemeFor("gui") == "light" }},
@@ -235,7 +236,7 @@ func TestSetEveryKey(t *testing.T) {
 	bad := map[string]string{
 		"previewer_mode": "sideways", "default_kind": "note", "date_format": "21/11/2026",
 		"start_page": "elsewhere", "frontmatter_collapsed": "yes please",
-		"task_done_date": "2", "tui_mouse": "maybe", "theme": "../x",
+		"task_done_date": "2", "tui_mouse": "maybe", "auto_sync": "often", "theme": "../x",
 		"font.size": "1", "todo_txt.enabled": "on-ish",
 	}
 	for _, k := range Keys {

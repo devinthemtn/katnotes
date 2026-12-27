@@ -138,6 +138,10 @@
     Add {'{'}done:date{'}'} when a task is checked
   </label>
   <label class="check">
+    <input type="checkbox" checked={!!cfg.auto_sync} onchange={(e) => onsave('auto_sync', checked(e))} />
+    Sync automatically with git (commit, pull and push), e.g. for KatNotes mobile
+  </label>
+  <label class="check">
     <input type="checkbox" checked={!!cfg.todo_txt?.enabled} onchange={(e) => onsave('todo_txt.enabled', checked(e))} />
     Link {'{'}kt:new{'}'} tasks to todo.txt (katTasks)
   </label>

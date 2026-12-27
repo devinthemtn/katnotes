@@ -310,6 +310,11 @@
       ['? / F1', 'Toggle this help (? works outside text fields)'],
       ['Esc', 'Close dialogs'],
     ]},
+    { title: 'Sync', keys: [
+      [':sync', 'Git: commit the notes, then pull and push; brings in edits from the phone'],
+      ['Settings: Sync automatically', 'Sync at start, 30 seconds after edits and every 5 minutes. After a conflict it pauses until you have combined the changes'],
+      ['OneDrive / Google Drive', 'Notes in a drive folder are synced by the drive’s own app; :sync isn’t needed there'],
+    ]},
     { title: 'Outside changes', keys: [
       ['Window focus', 'Reloads notes edited by the CLI or TUI'],
       ['Conflict bar', 'Reload theirs, or keep your version'],
@@ -1257,6 +1262,49 @@
     extWatch = null;
   }
 
+  // Show the open note as it is on disk now, keeping the caret and scroll.
+  async function showFresh(fresh: Note) {
+    const sel = bodyEl ? { start: bodyEl.selectionStart, end: bodyEl.selectionEnd, top: bodyEl.scrollTop, focused: document.activeElement === bodyEl } : null;
+    setCurrent(fresh);
+    await tick();
+    if (sel && bodyEl) {
+      const len = bodyEl.value.length;
+      bodyEl.setSelectionRange(Math.min(sel.start, len), Math.min(sel.end, len));
+      bodyEl.scrollTop = sel.top;
+      if (!sel.focused) bodyEl.blur();
+    }
+  }
+
+  // Automatic git sync (auto_sync). The Go side decides when one is due;
+  // it waits here while the open note has unsaved text.
+  let autoSyncing = false;
+  async function autoSync() {
+    if (autoSyncing || dirty || conflict || saving()) return;
+    autoSyncing = true;
+    try {
+      const r = await api.AutoSync();
+      if (r.changed) {
+        await refreshList();
+        loadLinkTargets();
+        loadBacklinks();
+        if (current && !dirty) {
+          const was = keyOf(current);
+          const fresh = await api.Get(current.kind, current.id).catch(() => null);
+          // Typed or switched meanwhile? Keep it: saving finds any conflict.
+          if (!dirty && !saving() && current && keyOf(current) === was) {
+            if (!fresh) setCurrent(null);
+            else if (noteChanged(fresh, current)) await showFresh(fresh);
+          }
+        }
+      }
+      if (r.status) flash(r.status, r.isErr);
+    } catch (e) {
+      flash(errMsg(e), true);
+    } finally {
+      autoSyncing = false;
+    }
+  }
+
   async function checkExternal() {
     const w = extWatch;
     if (!w || extChecking || saving()) return;
@@ -1277,15 +1325,7 @@
         saveState = 'error';
         return;
       }
-      const sel = bodyEl ? { start: bodyEl.selectionStart, end: bodyEl.selectionEnd, top: bodyEl.scrollTop, focused: document.activeElement === bodyEl } : null;
-      setCurrent(fresh);
-      await tick();
-      if (sel && bodyEl) {
-        const len = bodyEl.value.length;
-        bodyEl.setSelectionRange(Math.min(sel.start, len), Math.min(sel.end, len));
-        bodyEl.scrollTop = sel.top;
-        if (!sel.focused) bodyEl.blur();
-      }
+      await showFresh(fresh);
       flash(`reloaded ${keyOf(fresh)}: changed in the other editor`);
       refreshList();
       loadBacklinks();
@@ -2589,6 +2629,8 @@
     loadCmdCatalog();
     window.addEventListener('focus', onFocus);
     const todoTimer = setInterval(pollTodo, 2000);
+    autoSync();
+    const syncTimer = setInterval(autoSync, 10000);
     applyTheme();
     darkQuery.addEventListener('change', applyTheme);
     // Ctrl+Shift+Z is bound in main.go (Wails swallows it on Linux).
@@ -2603,6 +2645,7 @@
       darkQuery.removeEventListener('change', applyTheme);
       window.removeEventListener('focus', onFocus);
       clearInterval(todoTimer);
+      clearInterval(syncTimer);
       window.removeEventListener('katnotes:toggle-zoom', toggleZoom);
       window.removeEventListener('katnotes:files-dropped', onNativeDrop);
       window.removeEventListener('katnotes:open-note', onOpenNote);

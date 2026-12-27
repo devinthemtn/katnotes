@@ -56,6 +56,10 @@
   function openRelease() {
     if (upd?.releaseUrl) Browser.OpenURL(upd.releaseUrl).catch(() => {});
   }
+  const mobileURL = 'https://github.com/devinthemtn/katnotes-mobile';
+  function openMobile() {
+    Browser.OpenURL(mobileURL).catch(() => {});
+  }
   onMount(() => { check(); });
 
   function usage(c: CmdSpec): string {
@@ -112,6 +116,12 @@
         {/each}
       </dl>
     {/each}
+    <h3>KatNotes on your phone</h3>
+    <p class="help-text">
+      KatNotes mobile is the Android app for these notes. It syncs with the same GitHub repository as
+      <kbd>:sync</kbd>, or with a OneDrive or Google Drive folder. Setup steps are on its GitHub page:
+      <button class="link" onclick={openMobile}>github.com/devinthemtn/katnotes-mobile</button>
+    </p>
     <h3>Command palette</h3>
     <dl>
       {#each catalog as c (c.name)}

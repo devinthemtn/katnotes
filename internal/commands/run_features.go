@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/devinthemtn/katnotes/internal/autosync"
 	"github.com/devinthemtn/katnotes/internal/config"
 	"github.com/devinthemtn/katnotes/internal/gitsync"
 	"github.com/devinthemtn/katnotes/internal/notes"
@@ -146,11 +147,7 @@ func runUnpin(env *Env, _ []string) (Result, error) {
 }
 
 func runSync(env *Env, _ []string) (Result, error) {
-	repo, err := gitsync.Open(env.Store.Root)
-	if err != nil {
-		return Result{}, err
-	}
-	s, err := repo.Sync(env.now())
+	s, err := autosync.Sync(env.Store.Root, env.now(), env.Exclusive)
 	if err != nil {
 		return Result{Changed: s.Committed > 0}, err
 	}

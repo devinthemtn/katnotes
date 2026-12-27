@@ -8,9 +8,11 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"github.com/devinthemtn/katnotes/internal/autosync"
 	"github.com/devinthemtn/katnotes/internal/commands"
 	"github.com/devinthemtn/katnotes/internal/config"
 	"github.com/devinthemtn/katnotes/internal/editor"
@@ -31,6 +33,8 @@ type NotesService struct {
 	startNote string
 	// guard lets the page save before the window closes.
 	guard closeGuard
+	// auto runs the automatic git syncs (auto_sync).
+	auto autosync.Auto
 }
 
 // Info describes where notes and options live.
@@ -720,7 +724,7 @@ func (s *NotesService) EnsureNote(kind, id, title string) (*notes.Note, error) {
 // cmdEnv builds the command environment for the open note (kind/id may be
 // empty). The caller holds s.mu.
 func (s *NotesService) cmdEnv(st *notes.Store, kind, id string) *commands.Env {
-	env := &commands.Env{Store: st, App: commands.AppGUI}
+	env := &commands.Env{Store: st, App: commands.AppGUI, Exclusive: s.exclusive}
 	if p, err := commands.HistoryPath(); err == nil {
 		env.History = commands.LoadHistory(p)
 	}
@@ -780,6 +784,26 @@ func (s *NotesService) RunCommand(input, kind, id, searchMode, searchText string
 		r.Args = []string{}
 	}
 	return r, nil
+}
+
+// exclusive runs step while nothing else here reads or writes notes.
+func (s *NotesService) exclusive(step func()) {
+	s.auto.Guard(func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		step()
+	})
+}
+
+// AutoSync syncs the notes folder with git if auto_sync is on and it is
+// time to. The page calls it every few seconds, with the open note saved.
+// The store lock is held only while git rewrites files, so an autosave
+// can't land in the middle.
+func (s *NotesService) AutoSync() autosync.Result {
+	s.mu.Lock()
+	dir, enabled := s.store.Root, s.cfg.AutoSync
+	s.mu.Unlock()
+	return s.auto.Tick(dir, enabled, time.Now(), s.exclusive)
 }
 
 // CommandHistory returns recent command lines, newest first.

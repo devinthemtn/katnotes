@@ -17,6 +17,7 @@ import (
 	"github.com/charmbracelet/glamour"
 	"github.com/charmbracelet/lipgloss"
 
+	"github.com/devinthemtn/katnotes/internal/autosync"
 	"github.com/devinthemtn/katnotes/internal/cli"
 	"github.com/devinthemtn/katnotes/internal/commands"
 	"github.com/devinthemtn/katnotes/internal/config"
@@ -59,6 +60,7 @@ func Run(app *cli.App) error {
 		opts = append(opts, tea.WithMouseCellMotion())
 	}
 	_, err := tea.NewProgram(m, opts...).Run()
+	m.auto.Close()
 	return err
 }
 
@@ -425,10 +427,12 @@ type model struct {
 	linksKey  string           // note (and version) bodyLinks was read from
 	back      []string         // notes left by following links (backspace)
 
-	mouse        bool      // tui_mouse: the mouse is on (for the hints)
-	rowH         int       // lines per list row (for mouse clicks)
-	lastClickRow int       // row (or suggestion) last clicked, for double clicks
-	lastClick    time.Time // when
+	auto         *autosync.Auto
+	autoHeld     *autosync.Result // to show once the open prompt closes
+	mouse        bool             // tui_mouse: the mouse is on (for the hints)
+	rowH         int              // lines per list row (for mouse clicks)
+	lastClickRow int              // row (or suggestion) last clicked, for double clicks
+	lastClick    time.Time        // when
 }
 
 // previewPref is whether the preview pane shows: by window width, or as P
@@ -471,7 +475,7 @@ func newModel(app *cli.App, style string) model {
 	ti := textinput.New()
 	ti.CharLimit = 200
 
-	m := model{app: app, style: style, list: l, view: viewport.New(0, 0), help: viewport.New(0, 0), input: ti, cmdInput: newCmdInput(), cache: map[string]string{}, cmdHistIdx: -1, linkIdx: -1}
+	m := model{auto: &autosync.Auto{}, app: app, style: style, list: l, view: viewport.New(0, 0), help: viewport.New(0, 0), input: ti, cmdInput: newCmdInput(), cache: map[string]string{}, cmdHistIdx: -1, linkIdx: -1}
 	if p, err := commands.HistoryPath(); err == nil {
 		m.cmdHistPath = p
 		m.cmdHist = commands.LoadHistory(p)
@@ -529,7 +533,52 @@ func (m *model) setItemHeight(items []list.Item) {
 	m.rowH = h
 }
 
-func (m model) Init() tea.Cmd { return m.todoTick() }
+func (m model) Init() tea.Cmd { return tea.Batch(m.todoTick(), m.startAutoSync()) }
+
+// autoTickMsg is when to see whether an automatic sync is due.
+type autoTickMsg struct{}
+
+// autoSyncedMsg carries what an automatic sync did.
+type autoSyncedMsg struct{ r autosync.Result }
+
+// startAutoSync begins the automatic git syncs, when auto_sync is on.
+func (m *model) startAutoSync() tea.Cmd {
+	if !m.app.Cfg.AutoSync {
+		return nil
+	}
+	return m.runAutoSync()
+}
+
+func autoTick() tea.Cmd {
+	return tea.Tick(autosync.Poll, func(time.Time) tea.Msg { return autoTickMsg{} })
+}
+
+// runAutoSync syncs in the background if it is due.
+func (m *model) runAutoSync() tea.Cmd {
+	auto, dir := m.auto, m.app.Store.Root
+	return func() tea.Msg { return autoSyncedMsg{auto.Tick(dir, true, time.Now(), nil)} }
+}
+
+// applyAutoSync shows what an automatic sync did. Under an open prompt the
+// result is kept until it closes, so the list doesn't move.
+func (m *model) applyAutoSync(r autosync.Result) {
+	if m.mode != modeNormal {
+		m.autoHeld = &r
+		return
+	}
+	m.autoHeld = nil
+	if r.Changed {
+		m.resetCache()
+		m.reload()
+	}
+	switch {
+	case r.Status == "":
+	case r.IsErr:
+		m.setErr(errors.New(r.Status))
+	default:
+		m.setStatus(r.Status)
+	}
+}
 
 // todoTickMsg polls todo.txt so tasks checked in katTasks show up while the
 // TUI is open.
@@ -956,6 +1005,17 @@ func (m *model) startInput(p inputPurpose, prompt, value string) tea.Cmd {
 
 func (m *model) editCmd(n *notes.Note) tea.Cmd { return m.editCmdAt(n, 0) }
 
+// execProcess runs a program that takes over the terminal, and keeps syncs
+// from changing notes under it until it exits.
+func (m *model) execProcess(c *exec.Cmd, done tea.ExecCallback) tea.Cmd {
+	auto := m.auto
+	auto.Hold()
+	return tea.ExecProcess(c, func(err error) tea.Msg {
+		auto.Release()
+		return done(err)
+	})
+}
+
 // previewCmd opens n in the configured Markdown previewer. Terminal viewers
 // (glow, mdcat…) take over the screen until they exit; windowed ones
 // (katdown…) start alongside the TUI.
@@ -967,7 +1027,7 @@ func (m *model) previewCmd(n *notes.Note) tea.Cmd {
 		return nil
 	}
 	if inTerminal {
-		return tea.ExecProcess(c, func(err error) tea.Msg { return previewedMsg{err} })
+		return m.execProcess(c, func(err error) tea.Msg { return previewedMsg{err} })
 	}
 	if err := editor.StartDetached(c); err != nil {
 		m.setErr(fmt.Errorf("previewer: %w", err))
@@ -1004,7 +1064,7 @@ func (m *model) openWithCmd(n *notes.Note, cmdline string) tea.Cmd {
 		return nil
 	}
 	if inTerminal {
-		return tea.ExecProcess(c, func(err error) tea.Msg { return editedMsg{n: n, before: before, err: err} })
+		return m.execProcess(c, func(err error) tea.Msg { return editedMsg{n: n, before: before, err: err} })
 	}
 	if err := editor.StartDetached(c); err != nil {
 		m.setErr(fmt.Errorf("open-with: %w", err))
@@ -1023,7 +1083,7 @@ func (m *model) editCmdAt(n *notes.Note, line int) tea.Cmd {
 		m.setErr(err)
 		return nil
 	}
-	return tea.ExecProcess(c, func(err error) tea.Msg { return editedMsg{n: n, before: before, err: err} })
+	return m.execProcess(c, func(err error) tea.Msg { return editedMsg{n: n, before: before, err: err} })
 }
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -1036,6 +1096,18 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case todoTickMsg:
 		m.checkTodo()
 		return m, m.todoTick()
+
+	case autoTickMsg:
+		if m.autoHeld != nil {
+			m.applyAutoSync(*m.autoHeld)
+		}
+		if m.mode != modeNormal {
+			return m, autoTick()
+		}
+		return m, m.runAutoSync()
+	case autoSyncedMsg:
+		m.applyAutoSync(msg.r)
+		return m, autoTick()
 
 	case cmdResultMsg:
 		return m, m.applyResult(msg.line, msg.r, msg.err)
@@ -1916,6 +1988,9 @@ var helpStart = helpSec{"Getting started", []helpEntry{
 	{"q", "quit"},
 }}
 
+// mobileURL is the home of the Android app.
+const mobileURL = "https://github.com/devinthemtn/katnotes-mobile"
+
 var helpSections = []helpSec{
 	{"Navigation", []helpEntry{
 		{"↑/↓  j/k", "move selection"},
@@ -1972,6 +2047,11 @@ var helpSections = []helpSec{
 		{"gf", "notes the selected note links to; enter on (missing) creates it"},
 		{"gn / :graph", "graph: the notes around the selected note, as a tree (+/- depth; :graph all lists every note)"},
 	}},
+	{"Phone and sync", []helpEntry{
+		{"KatNotes mobile", "the Android app for these notes, synced through GitHub, OneDrive or Google Drive:\n" + mobileURL},
+		{":sync", "git: commit the notes, then pull and push; brings in edits from the phone"},
+		{"auto_sync", "katnotes config set auto_sync true: sync at start, after edits and every 5 minutes (restart the TUI after changing it)"},
+	}},
 	{"General", []helpEntry{
 		{":", "command window: :open, :tag add, :set, :frontmatter… (tab completes, ↑ history)"},
 		{"? / F1", "toggle this help"},
@@ -1984,6 +2064,10 @@ var helpSections = []helpSec{
 // out in two columns.
 const helpTwoColumns = 120
 
+// helpWide is the width of the help in two columns: just enough for
+// mobileURL to stay on one line, so terminals can make it a link.
+const helpWide = helpTwoColumns + 10
+
 // helpBody is the help text for a box w wide: the key sections (in two
 // columns when there's room), then the commands.
 func helpBody(w int) string {
@@ -1991,7 +2075,7 @@ func helpBody(w int) string {
 	b.WriteString(helpSectionsText([]helpSec{helpStart}, w) + "\n")
 	if w >= helpTwoColumns {
 		colW := (w - 2) / 2
-		split := 3 // Navigation, Notes, Writing | Tasks, Finding, General (about even)
+		split := 3 // Navigation, Notes, Writing | Tasks, Finding, Phone and sync, General (about even)
 		left := helpSectionsText(helpSections[:split], colW)
 		right := helpSectionsText(helpSections[split:], colW)
 		b.WriteString(lipgloss.JoinHorizontal(lipgloss.Top,
@@ -2036,7 +2120,7 @@ func helpLines(w int) int { return strings.Count(helpBody(w), "\n") + 1 }
 func (m *model) sizeHelp() {
 	w := 64
 	if m.width >= helpTwoColumns+20 {
-		w = helpTwoColumns + 8
+		w = helpWide
 	}
 	if m.width-6 < w {
 		w = m.width - 6

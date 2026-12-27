@@ -7,7 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/devinthemtn/katnotes/internal/gitsync"
+	"github.com/devinthemtn/katnotes/internal/autosync"
 )
 
 // The CLI side of the features the TUI and GUI expose as ":" commands.
@@ -40,13 +40,17 @@ func syncCmd(a *App) *cobra.Command {
 	return &cobra.Command{
 		Use:   "sync",
 		Short: "Git: commit every change in the notes folder, then pull and push",
-		Args:  cobra.NoArgs,
+		Long: `Commit every change in the notes folder, then pull (rebase) and push if the
+branch has an upstream. In a OneDrive or Google Drive folder without git there
+is nothing to do: the drive's own app syncs it.
+
+katnotes-mobile, the Android app, syncs with the same GitHub repository or
+drive folder: https://github.com/devinthemtn/katnotes-mobile
+
+To sync by itself while the TUI or GUI is open: katnotes config set auto_sync true`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			repo, err := gitsync.Open(a.Store.Root)
-			if err != nil {
-				return err
-			}
-			s, err := repo.Sync(time.Now())
+			s, err := autosync.Sync(a.Store.Root, time.Now(), nil)
 			if err != nil {
 				return err
 			}
