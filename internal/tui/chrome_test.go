@@ -79,8 +79,11 @@ func chromeModel(t *testing.T, w, h int) *model {
 
 func press(m *model, k string) {
 	msg := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(k)}
-	if k == "delete" {
+	switch k {
+	case "delete":
 		msg = tea.KeyMsg{Type: tea.KeyDelete}
+	case "esc":
+		msg = tea.KeyMsg{Type: tea.KeyEsc}
 	}
 	next, _ := m.Update(msg)
 	*m = next.(model)

@@ -103,3 +103,33 @@ func TestCommandAliases(t *testing.T) {
 		}
 	}
 }
+
+// Keys that arrive in one read come as a single message: each still counts.
+func TestKeysArrivingTogether(t *testing.T) {
+	m, send := popupModel(t)
+	send(runeKey("gm"))
+	if m.month == nil || m.month.full || m.pending != "" {
+		t.Fatalf("gm: month=%v pending=%q", m.month, m.pending)
+	}
+	send(tea.KeyMsg{Type: tea.KeyEsc})
+	send(runeKey("1gtg"))
+	if m.tab != tabJournal || m.pending != "g" {
+		t.Errorf("1gtg: tab=%d pending=%q", m.tab, m.pending)
+	}
+	send(runeKey("T"))
+	send(runeKey("/abc"))
+	if m.mode != modeSearch || m.searchInput.Value() != "abc" {
+		t.Errorf("/abc: mode=%d search=%q", m.mode, m.searchInput.Value())
+	}
+	send(tea.KeyMsg{Type: tea.KeyEsc})
+	send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("gm"), Paste: true})
+	if m.month != nil {
+		t.Error("pasted text ran as keys")
+	}
+	send(runeKey("1"))
+	n := len(m.noteItems())
+	send(runeKey("ddy"))
+	if n == 0 || m.mode != modeConfirm || len(m.noteItems()) != n {
+		t.Errorf("ddy: mode=%d, %d notes of %d", m.mode, len(m.noteItems()), n)
+	}
+}

@@ -1175,6 +1175,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.status == welcomeStatus {
 			m.status = ""
 		}
+		if m.mode == modeNormal && len(msg.Runes) > 1 && !msg.Paste && !msg.Alt {
+			return m.updateKeys(msg.Runes)
+		}
 		switch m.mode {
 		case modeInput:
 			return m.updateInput(msg)
@@ -1196,6 +1199,23 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
 	m.list, cmd = m.list.Update(msg)
 	return m, cmd
+}
+
+// updateKeys handles keys that arrived together (gm over a slow connection,
+// say), which Bubble Tea reports as one key, as if typed one by one. Keys
+// after one that opens the delete question are dropped: they mustn't answer
+// what wasn't on screen yet.
+func (m model) updateKeys(keys []rune) (tea.Model, tea.Cmd) {
+	var cmds []tea.Cmd
+	for _, r := range keys {
+		next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		m = next.(model)
+		cmds = append(cmds, cmd)
+		if m.mode == modeConfirm {
+			break
+		}
+	}
+	return m, tea.Batch(cmds...)
 }
 
 func (m model) updateNormal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
