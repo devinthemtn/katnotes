@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -34,14 +33,18 @@ func longModel(t *testing.T) *model {
 	t.Helper()
 	m := chromeModel(t, 120, 30)
 	body := "# Long\n\n" + strings.Repeat("a line of the long note\n\n", 60)
-	n, err := m.app.Store.Create(notes.KindPage, "Long", nil, body)
+	// Older than Groceries, so it's the last row whether or not the clock's
+	// second changed in between. The list goes by the updated: field, which
+	// comes from Store.Now, not by the file's time.
+	g, err := m.app.Store.Get(notes.KindPage, "groceries")
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Older than Groceries, so the list order doesn't depend on whether
-	// both notes were written in the same second.
-	old := time.Now().Add(-time.Hour)
-	if err := os.Chtimes(n.Path, old, old); err != nil {
+	now := m.app.Store.Now
+	m.app.Store.Now = func() time.Time { return g.Updated.Add(-time.Second) }
+	_, err = m.app.Store.Create(notes.KindPage, "Long", nil, body)
+	m.app.Store.Now = now
+	if err != nil {
 		t.Fatal(err)
 	}
 	m.reload()
