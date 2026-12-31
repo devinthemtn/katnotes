@@ -23,17 +23,17 @@ type pickView struct {
 	items []commands.Choice
 }
 
-// clearViews leaves the links and pick views.
+// clearViews leaves the links, pick, graph and month views.
 func (m *model) clearViews() {
 	m.links = nil
 	m.pick = nil
 	m.graph = nil
+	m.month = nil
 }
 
 // showPick switches the list to a command's pick list.
 func (m *model) showPick(title string, items []commands.Choice) {
-	m.links = nil
-	m.graph = nil
+	m.clearViews()
 	m.pick = &pickView{title: title, items: items}
 	m.list.Select(0)
 	m.reload()

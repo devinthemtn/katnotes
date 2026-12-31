@@ -209,6 +209,33 @@ func (s *NotesService) Graph(center string, depth int, tags, missing, journal bo
 	return st.Graph(notes.GraphOpts{Center: center, Depth: depth, Tags: tags, Missing: missing, Journal: journal})
 }
 
+// Month is the journal calendar for month ("YYYY-MM", "" for this month).
+// Bodies are left out.
+func (s *NotesService) Month(month string) (*notes.Month, error) {
+	st := s.lock()
+	defer s.mu.Unlock()
+	d := time.Now()
+	if month != "" {
+		var err error
+		if d, err = time.Parse(notes.MonthIDLayout, month); err != nil {
+			return nil, err
+		}
+	}
+	m, err := st.Month(d.Year(), d.Month())
+	if err != nil {
+		return nil, err
+	}
+	for i := range m.Days {
+		if n := m.Days[i].Note; n != nil {
+			n.Body = ""
+		}
+		for j := range m.Days[i].Due {
+			m.Days[i].Due[j].Note.Body = ""
+		}
+	}
+	return m, nil
+}
+
 // Delete removes a note.
 func (s *NotesService) Delete(kind, id string) error {
 	st := s.lock()

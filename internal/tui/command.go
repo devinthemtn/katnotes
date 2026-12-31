@@ -84,6 +84,7 @@ var tuiActions = map[string]func(m *model, r commands.Result) tea.Cmd{
 		}
 		return nil
 	},
+	"month": monthAction,
 	"graph": func(m *model, r commands.Result) tea.Cmd {
 		var n *notes.Note
 		if len(r.Args) == 0 || r.Args[0] != "all" {

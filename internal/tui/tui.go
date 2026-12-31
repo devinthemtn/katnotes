@@ -310,6 +310,8 @@ func itemKey(it list.Item) string {
 		return fmt.Sprintf("%s#%d", v.n.Key(), v.t.Line)
 	case missingItem:
 		return "missing:" + notes.Key(v.l.Kind, v.l.ID)
+	case dayItem:
+		return "day:" + v.d.Date
 	}
 	return ""
 }
@@ -399,6 +401,7 @@ type model struct {
 	dueTask      *taskItem              // task whose due date the input prompt is editing
 	links        *linkView              // b / f: show a note's backlinks or outgoing links
 	graph        *graphView             // gn / :graph: the notes around a note, or every note by links
+	month        *monthView             // gm / :month: the journal as a calendar
 	results      map[string]notes.Match // kind/id -> match while searching
 	searchMode   notes.SearchMode       // name, tags or text ("/" bar; tab cycles)
 	searchInput  textinput.Model
@@ -622,6 +625,8 @@ func (m *model) reload() {
 		items, err = m.linkItems()
 	case m.graph != nil:
 		items, err = m.graphItems()
+	case m.month != nil:
+		items, err = m.monthItems()
 	case m.tab == tabTasks:
 		if m.allTasks {
 			// Every task, sorted by due date, then priority.
@@ -778,7 +783,7 @@ func (m *model) selectKey(k string) {
 
 // openLinks switches the list to n's backlinks (back) or outgoing links.
 func (m *model) openLinks(n *notes.Note, back bool) {
-	m.graph = nil
+	m.clearViews()
 	m.links = &linkView{back: back, of: *n}
 	m.list.Select(0)
 	m.reload()
@@ -859,6 +864,11 @@ func noteOf(it list.Item) *notes.Note {
 		n = v.nt.Note
 	case taskItem:
 		n = v.n
+	case dayItem:
+		if v.d.Note == nil {
+			return nil
+		}
+		n = *v.d.Note
 	default:
 		return nil
 	}
@@ -955,6 +965,9 @@ func (m *model) updatePreview() {
 	} else if it, ok := m.list.SelectedItem().(missingItem); ok {
 		k = "missing:" + notes.Key(it.l.Kind, it.l.ID)
 		content = statusStyle.Render(fmt.Sprintf("\n  %s/%s doesn't exist yet.\n\n  enter: create it and open it in your editor", it.l.Kind, it.l.ID))
+	} else if it, ok := m.list.SelectedItem().(dayItem); ok {
+		k = "day:" + it.d.Date
+		content = dayPreview(it.d)
 	} else if it, ok := m.list.SelectedItem().(tagItem); ok {
 		k = "tag:" + it.t.Tag
 		ns, _ := m.app.Store.List("", notes.ListOpts{Tag: it.t.Tag})
@@ -1210,6 +1223,9 @@ func (m model) updateNormal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
+	if m.month != nil && m.monthKey(k) {
+		return m, nil
+	}
 	switch k {
 	case "q", "ctrl+c":
 		return m, tea.Quit
@@ -1250,6 +1266,17 @@ func (m model) updateNormal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.list.Select(0)
 			m.setStatus("graph closed")
 			m.reload()
+			return m, nil
+		}
+		if m.month != nil {
+			n := m.selected()
+			m.clearViews()
+			m.list.Select(0)
+			m.setStatus("month closed")
+			m.reload()
+			if n != nil {
+				m.selectKey(n.Key())
+			}
 			return m, nil
 		}
 		if m.tab == tabTags && m.tagListQuery != "" {
@@ -1481,6 +1508,10 @@ func (m model) updateSeq(seq string) (tea.Model, tea.Cmd) {
 		if n := m.selected(); n != nil {
 			m.openGraph(n)
 		}
+	case "gm":
+		m.openMonthHere(false)
+	case "gM":
+		m.openMonthHere(true)
 	case "dd":
 		m.confirmDelete()
 	case "ZZ", "ZQ":
@@ -1601,6 +1632,8 @@ func (m *model) enter(isEnter bool) tea.Cmd {
 		m.reload()
 		m.selectKey(n.Key())
 		return m.editCmd(n)
+	case dayItem:
+		return m.openDay(it)
 	case taskItem:
 		n := it.n
 		return m.editCmdAt(&n, m.app.Store.FileLine(n.Kind, n.ID, it.t.Line))
@@ -1820,12 +1853,19 @@ func (m model) View() string {
 		}
 	}
 	filterLine := fmt.Sprintf(" %d item(s)", len(m.list.Items()))
+	content := m.list.View()
+	if m.month != nil {
+		// Every day shows, whatever the list was filtered by.
+		filters = nil
+		filterLine = fmt.Sprintf(" %d day(s) with an entry", m.monthEntries())
+		content = m.monthGrid()
+	}
 	if len(filters) > 0 {
 		filterLine += "  " + filterStyle.Render("filter: "+strings.Join(filters, " + ")+"  (esc clears)")
 	}
 
 	// A column of space keeps the selection bar off the box's border.
-	list := lipgloss.NewStyle().PaddingLeft(1).Render(m.list.View())
+	list := lipgloss.NewStyle().PaddingLeft(1).Render(content)
 	// The focused pane has the accent border.
 	listC, prevC := accentColor, borderColor
 	if m.focusPreview {
@@ -1848,6 +1888,10 @@ func (m model) View() string {
 		}
 		body = lipgloss.JoinHorizontal(lipgloss.Top, body, " ",
 			titledBox(m.view.View(), m.view.Width, m.view.Height, prevC, m.previewTitle(), footer))
+	}
+	full := m.monthFull()
+	if full {
+		body = m.monthFullView() // covers the tabs and the filter line too
 	}
 
 	var bottom string
@@ -1886,6 +1930,9 @@ func (m model) View() string {
 		return m.helpView()
 	}
 	help := m.hintLine(m.width)
+	if full {
+		return lipgloss.JoinVertical(lipgloss.Left, body, bottom, help)
+	}
 	return lipgloss.JoinVertical(lipgloss.Left, header, filterLine, body, bottom, help)
 }
 
@@ -1904,6 +1951,8 @@ func (m *model) listTitle() string {
 		return "linked from " + m.links.of.Title
 	case m.graph != nil:
 		return m.graphTitle()
+	case m.month != nil:
+		return m.month.title()
 	}
 	t := tabNames[m.tab]
 	switch m.tab {
@@ -1951,6 +2000,8 @@ func (m *model) previewTitle() string {
 		return "#" + it.t.Tag
 	case missingItem:
 		return "(missing) " + it.l.Title
+	case dayItem:
+		return it.d.Date
 	case savedItem:
 		return "🔎 " + it.s.Name
 	}
@@ -2041,11 +2092,13 @@ var helpSections = []helpSec{
 		{"t", "filter by tag"},
 		{"enter", "on the Tags tab: filter by that tag, or run a 🔎 saved search"},
 		{"/ (Tags tab)", "type to narrow the tags; enter picks the highlighted one, esc clears"},
-		{"esc", "clear search and tag filter (or close the links / graph / :recent list)"},
+		{"esc", "clear search and tag filter (or close the links / graph / month / :recent list)"},
 		{"p / gx", "open the selected note in an external Markdown previewer (config: previewer)"},
 		{"gb", "notes that link to the selected note (backlinks)"},
 		{"gf", "notes the selected note links to; enter on (missing) creates it"},
 		{"gn / :graph", "graph: the notes around the selected note, as a tree (+/- depth; :graph all lists every note)"},
+		{"gm / :month", "the journal as a month calendar: h/j/k/l move by day and week, < > change month, enter opens the day (creating its entry); • marks days with tasks due"},
+		{"gM / :month full", "the month full screen, each day showing the start of its entry; z switches between the two"},
 	}},
 	{"Phone and sync", []helpEntry{
 		{"KatNotes mobile", "the Android app for these notes, synced through GitHub, OneDrive or Google Drive:\n" + mobileURL},

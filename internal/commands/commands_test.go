@@ -232,6 +232,15 @@ func TestRunNoteActions(t *testing.T) {
 	if r := run("graph local"); r.UI != "graph" || !reflect.DeepEqual(r.Args, []string{"local"}) {
 		t.Fatalf("graph: %+v", r)
 	}
+	for in, want := range map[string][]string{"month": {}, "month 2026-11": {"2026-11"}, "month 2026-02-14": {"2026-02"},
+		"month full": {"", "full"}, "month 2026-11 full": {"2026-11", "full"}} {
+		if r := run(in); r.UI != "month" || !reflect.DeepEqual(r.Args, want) {
+			t.Fatalf("%s: %+v", in, r)
+		}
+	}
+	if _, err := Run(env, "month nope"); err == nil || !strings.Contains(err.Error(), "YYYY-MM") {
+		t.Errorf("bad month: %v", err)
+	}
 	if r := run("delete"); r.UI != "delete" || r.Changed {
 		t.Fatalf("delete should be handed to the UI: %+v", r)
 	}

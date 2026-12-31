@@ -240,6 +240,14 @@ The graph shows notes and the links between them: either every note, or only the
 - **TUI:** `gn` (or `:graph`) lists the notes around the selected one, nearest first, and the preview draws its neighbourhood as a tree (`→` links to, `←` linked from). `+` / `-` change the depth. `:graph all` lists every note, most linked first.
 - **CLI:** `katnotes graph [id]` prints one edge per line. `--format dot` gives Graphviz, e.g. `katnotes graph --tags --format dot | dot -Tsvg > graph.svg`, and `--json` (or `--format json`) gives the nodes and edges.
 
+### Month
+
+The month view shows the journal as a calendar: which days have an entry, and the tasks from any note that are due (`{due:…}`) each day. It shows every entry, whatever the list is filtered by. An entry that still holds only its template is drawn fainter than one you wrote in.
+
+- **GUI:** Ctrl+Shift+D, the **▦ Month** button on the Journal tab, or `:month`. Each day shows its entry's first lines and tags, and its due tasks. Click a day to open its entry; clicking an empty day creates one. Click a task to open its note at that line, or a tag to filter by it. The arrow keys move between days, and PgUp / PgDn change the month.
+- **TUI:** `gm` or `:month`. `•` marks days with open tasks due, and the preview shows the selected day's entry. `h` `j` `k` `l` or the arrows move by day and week, `<` / `>` change the month, and Enter opens the day in your editor, creating its entry if needed.
+- **TUI, full screen:** `gM` or `:month full` fills the window with the calendar, each day showing the start of its entry and, as `•2`, how many open tasks are due. The keys are the same, and PgUp / PgDn also change the month. `z` switches between this and the smaller view. It needs a window of at least 64×17; a smaller one shows the smaller view.
+
 ## Images
 
 Images live in `assets/` in the notes folder, next to `pages/` and `journal/`, and notes link to them with ordinary Markdown, `![alt](../assets/cat.png)`, so Obsidian, VS Code, GitHub and other Markdown tools show them too. Git sync commits them along with the notes.
@@ -339,6 +347,8 @@ Every command accepts `--json` for scripting. The commands shared with the comma
 | `enter` | Tasks tab: edit the note at the task's line (vim, nano, helix, code and others) |
 | `gb` | notes that link to the selected note (esc closes) |
 | `gf` | notes the selected note links to; `enter` on a (missing) one creates it |
+| `gm` | the journal as a month calendar (see [Month](#month)); esc closes |
+| `gM` | the same calendar full screen, with the start of each day's entry; `z` switches between the two |
 | `gn` | graph: the notes around the selected note, with a tree of links in the preview; `+` / `-` change the depth (esc closes) |
 | `?` / `F1` | help popup (shows the version; scrolls if the window is short) |
 | `q` / `ZZ` / `:q` | quit |
@@ -385,6 +395,7 @@ If a note is changed outside the app (by the CLI, the TUI or another editor), th
 | Ctrl+Space | on a task line: open those suggestions, adding the `{}` block if needed |
 | Ctrl+Shift+P (or `:`) | command palette, the same commands as the TUI's `:` (see [Command window](#command-window)) |
 | Ctrl+Shift+T | all tasks from every note: filter by due date, sort by due, set the due date and priority per task |
+| Ctrl+Shift+D | the journal as a month calendar (see [Month](#month)) |
 | Ctrl+Shift+M | graph of the links between notes (see [Graph](#graph)) |
 | Ctrl+Shift+O | open the note in the default app (`open_with`) |
 | Ctrl+Shift+Z | zoom: hide the sidebar and top bar |
@@ -444,6 +455,7 @@ return {
 | `copy-link` | copy a Markdown link to the note |
 | `link <note>` | link this note to another: adds `- [Title](../pages/id.md)` under its `## Links` heading, creating the heading at the end of the note the first time (nothing happens if the link is already there) |
 | `links` / `backlinks` | notes this note links to, or that link to it |
+| `month [YYYY-MM] [full]` | the journal as a month calendar (see [Month](#month)); a date shows the month it is in; `full` opens the TUI's full-screen calendar |
 | `graph [local\|all]` | the link graph: the GUI's graph view, or the TUI's list and tree (see [Graph](#graph)) |
 | `wikilinks [move]` | turn each `[[Page]]` (or `[[Page\|text]]`) in the note into a link to the page with that title (or whose id is its slug), creating the page when there is none; text in code is left alone. With `move`, the lines indented under a line with one link — a `[[Page]]`, or a Markdown link to a note such as one an earlier `wikilinks` or the GUI's `[[` picker wrote — move to that note: they become a new page's body, or go at the end of an existing page under `## From [This note](…)` |
 | `delete` | delete the note (asks first) |

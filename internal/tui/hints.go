@@ -37,6 +37,10 @@ func (m *model) hints() []hint {
 	switch {
 	case m.graph != nil:
 		return []hint{{"enter", "open"}, {"+/-", "depth"}, {"esc", "close graph"}, {"tab", "focus preview"}}
+	case m.monthFull():
+		return []hint{{"enter", "open day"}, {"←↓↑→", "move"}, {"< >", "month"}, {"z", "compact"}, {"esc", "close month"}}
+	case m.month != nil:
+		return []hint{{"enter", "open day"}, {"←↓↑→", "move"}, {"< >", "month"}, {"z", "full screen"}, {"esc", "close month"}, {"tab", "focus preview"}}
 	case m.links != nil || m.pick != nil:
 		return []hint{{"enter", "open"}, {"esc", "close list"}, {"tab", "focus preview"}}
 	}

@@ -472,6 +472,10 @@ button.kt-badge.linked { color: var(--accent); }
 .all-tasks { width: 100%; text-align: left; }
 .all-tasks.active { border-color: var(--accent); color: var(--accent); }
 .graph-btn { font-size: 12px; padding: 2px 8px; margin-left: auto; margin-right: 8px; }
+.list-bar.journal { flex-wrap: wrap; row-gap: 4px; }
+.list-bar.journal .sort-pick { margin-left: auto; }
+.month-btn { margin-right: 0; }
+.month-btn + .graph-btn { margin-left: 4px; }
 .graph-btn.active { border-color: var(--accent); color: var(--accent); }
 .task-count { color: var(--accent); }
 .task-count.none-open { color: var(--muted); }

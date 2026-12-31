@@ -59,6 +59,21 @@ func (m model) updateMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
+	if m.monthFull() {
+		if wheel {
+			if up {
+				m.shiftMonth(-1)
+			} else {
+				m.shiftMonth(1)
+			}
+			return m, nil
+		}
+		if i, ok := m.monthFullDayAt(msg.X, msg.Y); ok {
+			return m.clickRow(i)
+		}
+		return m, nil
+	}
+
 	// Normal and search modes.
 	if m.mode == modeSearch || m.mode == modeTagFilter {
 		chipY, chipX := m.height-2, 0 // the one-line bar at the bottom
@@ -110,6 +125,14 @@ func (m model) updateMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	if click && m.mode == modeNormal {
 		m.setFocusPreview(false)
 	}
+	if wheel && m.month != nil {
+		if up {
+			m.shiftMonth(-1)
+		} else {
+			m.shiftMonth(1)
+		}
+		return m, nil
+	}
 	if wheel {
 		if up {
 			m.list.CursorUp()
@@ -122,9 +145,17 @@ func (m model) updateMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	i, ok := m.listRowAt(msg.Y)
+	if m.month != nil {
+		i, ok = m.monthDayAt(msg.X, msg.Y)
+	}
 	if !ok {
 		return m, nil
 	}
+	return m.clickRow(i)
+}
+
+// clickRow selects item i, and acts on it if this is a double click.
+func (m model) clickRow(i int) (tea.Model, tea.Cmd) {
 	now := time.Now()
 	double := i == m.lastClickRow && now.Sub(m.lastClick) < doubleClick
 	m.lastClickRow, m.lastClick = i, now

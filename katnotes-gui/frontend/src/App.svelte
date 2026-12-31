@@ -24,6 +24,7 @@
   import SettingsDialog from './components/SettingsDialog.svelte';
   import TodoSetupDialog from './components/TodoSetupDialog.svelte';
   import GraphView from './components/GraphView.svelte';
+  import MonthView from './components/MonthView.svelte';
   // The app icon (build/appicon.svg), shown in the help window.
   import { Browser, Clipboard } from '@wailsio/runtime';
   import { NotesService as api } from '../bindings/github.com/devinthemtn/katnotes/katnotes-gui';
@@ -43,7 +44,8 @@
   let tags: TagCount[] = $state([]);
   // Notes that contain tasks (Tasks tab and the all-tasks view).
   let taskNotes: NoteTasks[] = $state([]);
-  let mainView: 'note' | 'tasks' | 'graph' = $state('note');
+  let mainView: 'note' | 'tasks' | 'graph' | 'month' = $state('note');
+  let listVersion = $state(0); // bumped by refreshList: the month view reads its data again
   let taskFilter = $state(loadPref('taskFilter', 'open') as 'open' | 'done' | 'all');
   let taskQuery = $state('');
   // All-tasks view: group by note or one list sorted by due date, and a date filter.
@@ -302,6 +304,7 @@
       [`${modLabel}+0`, 'Reset text size'],
       [`${modLabel}+Shift+T`, 'All tasks from every note (Esc to go back)'],
       [`${modLabel}+Shift+M`, 'Graph of the links between notes: all, or around this note (Esc to go back)'],
+      [`${modLabel}+Shift+D`, 'Journal as a month calendar, with the tasks due each day. Click a day to open its entry (an empty one is created); arrow keys move, PgUp/PgDn change month (Esc to go back)'],
       [`${modLabel}+Shift+O`, 'Open the note in the default app (Settings: open with)'],
       [`${modLabel}+Shift+P / :`, 'Command palette (: outside text fields; also Ctrl+Shift+:)'],
       [`${modLabel}+Shift+Z`, 'Zoom: hide the sidebar and top bar (again to exit)'],
@@ -399,6 +402,7 @@
   }
 
   async function refreshList() {
+    listVersion++;
     try {
       if (tab === 'tasks' || mainView === 'tasks') {
         taskNotes = (await api.Tasks()) ?? [];
@@ -1404,6 +1408,7 @@
     external: `${modLabel}+Shift+O`,
     tasks: `${modLabel}+Shift+T`,
     journal: `${modLabel}+J`,
+    month: `${modLabel}+Shift+D`,
     help: 'F1',
   };
   const uiActions: Record<string, (r: CmdResult) => void | Promise<void>> = {
@@ -1436,6 +1441,7 @@
       const a = (r.args ?? [])[0]?.toLowerCase();
       return showGraph(a === 'local' ? 'local' : a === 'all' ? 'all' : undefined);
     },
+    month: (r) => showMonth((r.args ?? [])[0] ?? ''),
     reload: reloadConfig,
     help: () => { helpOpen = true; },
     delete: () => askDelete(current),
@@ -1822,7 +1828,24 @@
     else showGraph();
   }
 
-  async function graphMissing(kind: string, id: string, title: string) {
+  // Month view: the journal as a calendar. The month shown is kept while
+  // away in a note; '' is this month.
+  let month = $state('');
+
+  async function showMonth(m?: string) {
+    closeMenus();
+    await flushSave();
+    if (m !== undefined) month = m;
+    mainView = 'month';
+  }
+
+  function toggleMonthView() {
+    if (mainView === 'month') mainView = 'note';
+    else showMonth();
+  }
+
+  // Create a note that a view showed as missing, and open it.
+  async function createAndOpen(kind: string, id: string, title: string) {
     if (!(await settled())) return;
     try {
       await api.EnsureNote(kind, id, title);
@@ -1929,7 +1952,7 @@
       } else if (newOpen || deleteOpen || settingsOpen || helpOpen || cmdOpen || fmEditOpen || todoSetupOpen) {
         newOpen = deleteOpen = settingsOpen = helpOpen = cmdOpen = fmEditOpen = todoSetupOpen = false;
         e.preventDefault();
-      } else if (mainView === 'tasks' || mainView === 'graph') {
+      } else if (mainView !== 'note') {
         mainView = 'note';
         e.preventDefault();
       }
@@ -1986,6 +2009,11 @@
       if (k === 'm') {
         e.preventDefault();
         toggleGraphView();
+        return;
+      }
+      if (k === 'd') {
+        e.preventDefault();
+        toggleMonthView();
         return;
       }
       if (k === 'g') {
@@ -2705,8 +2733,11 @@
       <button class:active={tab === 'tasks'} onclick={() => switchTab('tasks')}>Tasks</button>
     </nav>
     {#if tab === 'page' || tab === 'journal'}
-      <div class="list-bar">
+      <div class="list-bar" class:journal={tab === 'journal'}>
         <span class="hint">{query.trim() ? `${items.length} of ${totalCount}` : `${items.length} note${items.length === 1 ? '' : 's'}`}</span>
+        {#if tab === 'journal'}
+          <button class="graph-btn month-btn" class:active={mainView === 'month'} onclick={toggleMonthView} title="Journal as a month calendar ({modLabel}+Shift+D)">▦ Month</button>
+        {/if}
         <button class="graph-btn" class:active={mainView === 'graph'} onclick={toggleGraphView} title="Graph of links ({modLabel}+Shift+M)">◎ Graph</button>
         <label class="sort-pick">Sort
           <select value={sortFor(tab)} onchange={(e) => setSort(tab, (e.currentTarget as HTMLSelectElement).value)}>
@@ -2830,7 +2861,17 @@
         current={current ? keyOf(current) : null}
         bind:scope={graphScope}
         onopen={(k, id) => open(k, id)}
-        onmissing={graphMissing}
+        onmissing={createAndOpen}
+        ontag={(t) => { mainView = 'note'; pickTag(t); }}
+        onclose={() => (mainView = 'note')}
+      />
+    {:else if mainView === 'month'}
+      <MonthView
+        bind:month
+        current={current ? keyOf(current) : null}
+        version={listVersion}
+        onopen={(date, exists) => (exists ? open('journal', date) : createAndOpen('journal', date, ''))}
+        ontask={openAtLine}
         ontag={(t) => { mainView = 'note'; pickTag(t); }}
         onclose={() => (mainView = 'note')}
       />

@@ -170,6 +170,41 @@ func runJournal(env *Env, args []string) (Result, error) {
 	return r, nil
 }
 
+// runMonth hands the month view to the app, with the month as YYYY-MM when
+// one was given: that form, or any day in it. A last word "full" asks for
+// the TUI's full-screen calendar and is passed on as a second argument,
+// after "" when no month was given.
+func runMonth(env *Env, args []string) (Result, error) {
+	r := Result{UI: "month", Args: []string{}}
+	full := len(args) > 0 && args[len(args)-1] == "full"
+	if full {
+		args = args[:len(args)-1]
+	}
+	if len(args) == 0 || strings.TrimSpace(args[0]) == "" {
+		if full {
+			r.Args = []string{"", "full"}
+		}
+		return r, nil
+	}
+	s := strings.TrimSpace(args[0])
+	d, err := time.Parse(notes.MonthIDLayout, s)
+	if err != nil {
+		if d, err = ParseDay(env.now(), s, env.Store.DateFormat); err != nil {
+			return Result{}, fmt.Errorf("month: can't read %q as a month (YYYY-MM, or a day in it)", s)
+		}
+	}
+	r.Args = append(r.Args, d.Format(notes.MonthIDLayout))
+	if full {
+		r.Args = append(r.Args, "full")
+	}
+	return r, nil
+}
+
+// monthFullWord offers "full" in place of a month.
+func monthFullWord(*Env, []string) []Suggestion {
+	return []Suggestion{{Value: "full", Label: "full", Detail: "full screen (TUI)"}}
+}
+
 func hashTags(tags []string) string { return "#" + strings.Join(tags, " #") }
 
 func runTagAdd(env *Env, args []string) (Result, error) {

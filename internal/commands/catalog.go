@@ -273,6 +273,10 @@ func init() {
 		{Name: "graph", Desc: "Show the link graph: all notes, or local (around this note)", UI: true, Apps: []string{AppTUI, AppGUI}, Args: []Arg{
 			{Name: "scope", Kind: ArgChoice, Optional: true, Choices: []string{"local", "all"}},
 		}},
+		{Name: "month", Desc: "Show the journal as a month calendar, e.g. month 2026-11 (default: this month; full: the TUI's full-screen calendar)", Apps: []string{AppTUI, AppGUI}, Args: []Arg{
+			{Name: "month", Kind: ArgText, Optional: true, complete: monthFullWord},
+			{Name: "view", Kind: ArgChoice, Optional: true, Choices: []string{"full"}},
+		}, run: runMonth},
 		{Name: "frontmatter", Desc: "Edit the note's frontmatter as YAML (adds one if missing)", NeedsNote: true, UI: true},
 		{Name: "delete", Desc: "Delete the note (asks first)", NeedsNote: true, UI: true},
 		{Name: "tasks", Desc: "Show tasks from every note: open|done|all, any|overdue|week", UI: true, Args: []Arg{
