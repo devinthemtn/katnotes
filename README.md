@@ -351,9 +351,9 @@ Every command accepts `--json` for scripting. The commands shared with the comma
 | `gM` | the same calendar full screen, with the start of each day's entry; `z` switches between the two |
 | `gn` | graph: the notes around the selected note, with a tree of links in the preview; `+` / `-` change the depth (esc closes) |
 | `?` / `F1` | help popup (shows the version; scrolls if the window is short) |
-| `q` / `ZZ` / `:q` | quit |
+| `q` / `ZZ` / `ZQ` / `:q` | quit |
 
-`g`, `d` and `Z` start two-key sequences, as in vim; the status bar shows the pending key, and `esc` cancels it. The command window also takes `:q`, `:q!` and `:h`.
+`g`, `d` and `Z` start two-key sequences, as in vim; the status bar shows the pending key, and `esc` cancels it. Pause for half a second after the first key and a popup at the bottom lists the keys that can follow; type without pausing and it stays out of the way. The command window also takes `:q`, `:q!` and `:h`.
 
 ## GUI
 

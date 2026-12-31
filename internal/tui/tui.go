@@ -419,6 +419,9 @@ type model struct {
 	preview string // key of note currently previewed
 	pending string // first key of a two-key sequence (g, d, Z)
 
+	pendingSeq int  // counts those first keys, to tell their pauses apart
+	popup      bool // the pause after pending is over: list what can follow
+
 	inputTitle  string      // the input prompt's question, shown as its dialog title
 	previewPref previewPref // P: show or hide the preview pane (auto: by width)
 
@@ -1106,6 +1109,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.layout()
 		return m, nil
 
+	case keyPopupMsg:
+		m.showKeyPopup(msg)
+		return m, nil
+
 	case todoTickMsg:
 		m.checkTodo()
 		return m, m.todoTick()
@@ -1191,24 +1198,19 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
-// Keys that start a two-key sequence, vim style.
-var seqPrefixes = map[string]bool{"g": true, "d": true, "Z": true}
-
 func (m model) updateNormal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	k := msg.String()
 	if m.pending != "" {
 		seq := m.pending + k
-		m.pending = ""
+		m.pending, m.popup = "", false
 		m.setStatus("")
 		if k == "ctrl+c" {
 			return m, tea.Quit
 		}
 		return m.updateSeq(seq)
 	}
-	if seqPrefixes[k] {
-		m.pending = k
-		m.setStatus(k + "…")
-		return m, nil
+	if _, ok := seqKeys[k]; ok {
+		return m, m.startSeq(k)
 	}
 	if m.focusPreview {
 		if done, cmd := m.previewKey(k); done {
@@ -1912,6 +1914,13 @@ func (m model) View() string {
 	case modeConfirm:
 		what := fmt.Sprintf("%s\n%s", m.confirm.Title, statusStyle.Render(m.confirm.Key()))
 		body = overlayCenter(body, modal("Delete this note?", what, "y delete · any other key cancels", m.dialogWidth(), dangerColor), m.width)
+	case modeNormal:
+		if m.popup {
+			// Too short a window for it still has "g…" in the status line.
+			if box := m.keyPopup(); lipgloss.Height(box) < lipgloss.Height(body) {
+				body = overlayBottom(body, box)
+			}
+		}
 	case modeImage:
 		body = overlayCenter(body, m.imagePickerView(), m.width)
 	}
@@ -2108,6 +2117,7 @@ var helpSections = []helpSec{
 	{"General", []helpEntry{
 		{":", "command window: :open, :tag add, :set, :frontmatter… (tab completes, ↑ history)"},
 		{"? / F1", "toggle this help"},
+		{"g  d  Z", "start two-key commands: pause after one to see the keys that can follow (esc cancels)"},
 		{"mouse", "click tabs, rows and search modes; double-click opens; the wheel scrolls (tui_mouse = false turns it off; hold shift to select text)"},
 		{"q  ZZ  :q", "quit (also ctrl+c)"},
 	}},

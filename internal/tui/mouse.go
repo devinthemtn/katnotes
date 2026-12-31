@@ -39,6 +39,9 @@ func (m model) updateMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	up := msg.Button == tea.MouseButtonWheelUp
+	if m.cancelSeq() {
+		return m, nil // it only closes the key popup, which covers some rows
+	}
 
 	switch m.mode {
 	case modeHelp:
